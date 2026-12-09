@@ -1,42 +1,29 @@
+/* Midnight: deep navy night sky, moonlight periwinkle accent, moon-gold highlights. */
 :root {
-  --bg: #f6f3ee;
-  --panel: #ffffff;
-  --panel-2: #faf7f2;
-  --text: #1f1a16;
-  --muted: #6f655c;
-  --border: #e4ddd3;
-  --accent: #9c3b1e;
-  --accent-text: #ffffff;
-  --accent-soft: #f6e4dc;
-  --ok: #2f7d4f;
-  --warn: #9a6a00;
-  --err: #b3261e;
-  --err-soft: #fbe9e7;
-  --t-s: #c0392b; --t-a: #d4801c; --t-b: #b49a1a; --t-c: #4f8a3c; --t-d: #4a7aa8; --t-e: #8a8178;
+  --bg: #0a0f1f;
+  --bg-glow: #17224a;
+  --panel: #111933;
+  --panel-2: #172142;
+  --text: #e4eaff;
+  --muted: #8d99bf;
+  --border: #243057;
+  --accent: #8ea8ff;
+  --accent-text: #0a0f1f;
+  --accent-soft: #1d2b5c;
+  --moon: #f3d98b;
+  --ok: #5fd3a6;
+  --warn: #f3c66d;
+  --err: #ff7a90;
+  --err-soft: #3a1830;
+  --t-s: #ff7a90; --t-a: #f6a95e; --t-b: #f3d98b; --t-c: #5fd3a6; --t-d: #74b0ff; --t-e: #7c88ad;
   --radius: 10px;
-  --shadow: 0 1px 2px rgba(40, 25, 10, .06), 0 2px 8px rgba(40, 25, 10, .04);
-  color-scheme: light;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #15120f;
-    --panel: #1e1a16;
-    --panel-2: #241f1a;
-    --text: #efe7de;
-    --muted: #a39686;
-    --border: #352d26;
-    --accent: #e0703f;
-    --accent-text: #1a0f08;
-    --accent-soft: #3a2419;
-    --err-soft: #3a1c19;
-    --t-s: #ff6b5b; --t-a: #f0a04a; --t-b: #dcc54a; --t-c: #7cc165; --t-d: #78a9dc; --t-e: #9d9388;
-    --shadow: none;
-    color-scheme: dark;
-  }
+  --shadow: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 4px 18px rgba(2, 4, 14, .45);
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
+body { background: radial-gradient(1200px 420px at 15% -10%, var(--bg-glow), transparent 70%), var(--bg); min-height: 100vh; }
 body { font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
 h1 { font-size: 17px; margin: 0; font-weight: 650; }
 h2 { font-size: 15px; margin: 0 0 8px; font-weight: 650; }
@@ -107,7 +94,7 @@ table.grid input { width: 90px; padding: 4px 6px; }
 table.list td.name { white-space: normal; min-width: 200px; }
 tr:hover td { background: var(--panel-2); }
 
-.tier { display: inline-block; min-width: 22px; text-align: center; font-weight: 700; font-size: 12px; border-radius: 5px; padding: 1px 6px; color: #fff; text-transform: uppercase; }
+.tier { display: inline-block; min-width: 22px; text-align: center; font-weight: 700; font-size: 12px; border-radius: 5px; padding: 1px 6px; color: #0a0f1f; text-transform: uppercase; }
 .tier.s { background: var(--t-s); } .tier.a { background: var(--t-a); } .tier.b { background: var(--t-b); }
 .tier.c { background: var(--t-c); } .tier.d { background: var(--t-d); } .tier.e { background: var(--t-e); }
 .tier.new { background: var(--accent); }
