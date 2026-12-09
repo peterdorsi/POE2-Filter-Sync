@@ -38,6 +38,8 @@ impl Paths {
     pub fn history(&self) -> PathBuf { self.root.join("history.jsonl") }
     pub fn changelog(&self) -> PathBuf { self.root.join("changelog.md") }
     pub fn advice_dir(&self) -> PathBuf { self.root.join("advice") }
+    /// poe.ninja responses with their ETags, for conditional requests.
+    pub fn cache_dir(&self) -> PathBuf { self.root.join("cache").join("ninja") }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -71,6 +73,8 @@ pub struct Config {
     pub upstream_style: String,
     /// Items with less trade volume than this (in divines traded) keep their current tier.
     pub min_volume: f64,
+    /// Uniques: minimum poe.ninja listings before a price moves a base type.
+    pub min_listings: u32,
     pub hysteresis_margin: f64,
     pub hysteresis_runs: u32,
     pub max_step: usize,
@@ -103,6 +107,7 @@ impl Default for Config {
             output_prefix: "PFS".into(),
             upstream_style: "auto".into(),
             min_volume: 1.0,
+            min_listings: 5,
             hysteresis_margin: 0.15,
             hysteresis_runs: 2,
             max_step: 2,
@@ -129,7 +134,7 @@ impl Config {
     }
 
     pub fn thresholds_for(&self, ty: &str) -> BTreeMap<String, f64> {
-        let mut t = self.thresholds.clone();
+        let mut t = builtin_thresholds(ty).unwrap_or_else(|| self.thresholds.clone());
         if let Some(o) = self.thresholds_by_type.get(ty) {
             t.extend(o.iter().map(|(k, v)| (k.clone(), *v)));
         }
@@ -161,10 +166,22 @@ impl DerivedPins {
     }
 }
 
+/// Groups whose price scale differs from the general defaults. Uniques are tiered by
+/// their best unique per base: t1 (S) 5+ div, t2 (A) 1+, t3 (B) 0.1+, otherwise hideable (C).
+pub fn builtin_thresholds(ty: &str) -> Option<BTreeMap<String, f64>> {
+    match ty {
+        "uniques" => Some([("s", 5.0), ("a", 1.0), ("b", 0.1), ("c", 0.0)].iter().map(|(k, v)| (k.to_string(), *v)).collect()),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Categories {
     pub ninja_types: Vec<String>,
     pub managed_types: Vec<String>,
+    /// Tier group -> poe.ninja stash item overview types priced by base type.
+    #[serde(default)]
+    pub stash: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     pub adopt: BTreeMap<String, String>,
 }

@@ -1,13 +1,16 @@
-//! poe.ninja PoE2 economy client (undocumented but stable endpoints).
+//! poe.ninja PoE2 economy client, using the documented economy endpoints
+//! (https://poe.ninja/docs/api): exchange overview and stash item overview.
 
 use crate::tiering::Price;
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
 use std::time::Duration;
 
 pub const BASE: &str = "https://poe.ninja/poe2/api/economy";
-pub const USER_AGENT: &str = concat!("poe2-filter-sync/", env!("CARGO_PKG_VERSION"), " (personal loot filter tool)");
+pub const USER_AGENT: &str =
+    concat!("poe2-filter-sync/", env!("CARGO_PKG_VERSION"), " (+https://github.com/peterdorsi/POE2-Filter-Sync)");
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct League {
@@ -40,6 +43,27 @@ struct ItemRef {
     name: String,
 }
 
+/// A line of the stash item overview (uniques).
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StashLine {
+    name: String,
+    base_type: Option<String>,
+    primary_value: Option<f64>,
+    #[serde(default)]
+    listing_count: u32,
+    #[serde(default)]
+    corrupted: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct StashOverview {
+    /// Omitted by poe.ninja when there are no lines.
+    core: Option<Core>,
+    #[serde(default)]
+    lines: Vec<StashLine>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Line {
@@ -55,6 +79,9 @@ pub struct PriceSnapshot {
     /// Exalted orbs per divine, from the Currency overview.
     pub ex_per_div: f64,
     pub prices: HashMap<String, Price>,
+    /// Prices for one tier group only, e.g. `uniques` -> base type -> price of its best unique.
+    #[serde(default)]
+    pub group_prices: BTreeMap<String, HashMap<String, Price>>,
     /// Categories that returned no lines.
     pub empty_types: Vec<String>,
     /// Raw JSON per category, for snapshots / the advisor.
@@ -83,7 +110,64 @@ pub fn pick_league(setting: &str, leagues: &[League]) -> String {
     setting.trim().to_string()
 }
 
-pub async fn fetch_prices(c: &reqwest::Client, league: &str, types: &[String]) -> Result<PriceSnapshot> {
+/// GET with ETag revalidation: poe.ninja asks clients to use conditional requests.
+/// Responses are kept in `cache_dir` (one file per URL) and reused on `304 Not Modified`.
+async fn get_text(c: &reqwest::Client, cache_dir: Option<&Path>, path: &str, query: &[(&str, &str)]) -> Result<String> {
+    let url = reqwest::Url::parse_with_params(&format!("{BASE}/{path}"), query)?;
+    let cache = cache_dir.map(|d| d.join(format!("{}.json", &crate::config::sha256_hex(url.as_str().as_bytes())[..16])));
+    let cached: Option<(String, String)> = cache.as_ref().and_then(|p| {
+        let text = std::fs::read_to_string(p).ok()?;
+        let (etag, body) = text.split_once('\n')?;
+        Some((etag.to_string(), body.to_string()))
+    });
+    let mut req = c.get(url.clone());
+    if let Some((etag, _)) = &cached {
+        req = req.header(reqwest::header::IF_NONE_MATCH, etag.as_str());
+    }
+    let resp = req.send().await.with_context(|| format!("fetching {url}"))?;
+    let status = resp.status();
+    if status == reqwest::StatusCode::NOT_MODIFIED {
+        if let Some((_, body)) = cached {
+            return Ok(body);
+        }
+    }
+    if !status.is_success() {
+        bail!("poe.ninja returned {status} for {url}");
+    }
+    let etag = resp.headers().get(reqwest::header::ETAG).and_then(|v| v.to_str().ok()).map(str::to_string);
+    let text = resp.text().await?;
+    if let (Some(p), Some(etag)) = (cache, etag) {
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = crate::config::write_atomic(&p, format!("{etag}\n{text}").as_bytes());
+    }
+    Ok(text)
+}
+
+/// Divines per unit of the response's primary currency.
+/// `core.rates[x]` = units of x per 1 unit of the primary currency.
+fn divines_per_primary(core: &Core, what: &str) -> Result<f64> {
+    if core.primary == "divine" || core.primary.is_empty() {
+        return Ok(1.0);
+    }
+    match core.rates.get("divine") {
+        Some(r) if *r > 0.0 => Ok(*r),
+        _ => bail!("{what}: unknown primary currency '{}'", core.primary),
+    }
+}
+
+/// What to fetch: exchange categories, plus stash categories per tier group.
+pub struct FetchPlan<'a> {
+    pub exchange: &'a [String],
+    /// Tier group -> stash item overview types, e.g. `uniques` -> [UniqueWeapons, ...].
+    pub stash: &'a BTreeMap<String, Vec<String>>,
+    pub min_listings: u32,
+    pub cache_dir: Option<&'a Path>,
+}
+
+pub async fn fetch_prices(c: &reqwest::Client, league: &str, plan: &FetchPlan<'_>) -> Result<PriceSnapshot> {
+    let types = plan.exchange;
     let mut prices: HashMap<String, Price> = HashMap::new();
     let mut raw = BTreeMap::new();
     let mut empty_types = Vec::new();
@@ -92,30 +176,14 @@ pub async fn fetch_prices(c: &reqwest::Client, league: &str, types: &[String]) -
         if i > 0 {
             tokio::time::sleep(Duration::from_millis(400)).await;
         }
-        let resp = c
-            .get(format!("{BASE}/exchange/current/overview"))
-            .query(&[("league", league), ("type", ty.as_str())])
-            .send()
+        let text = get_text(c, plan.cache_dir, "exchange/current/overview", &[("league", league), ("type", ty.as_str())])
             .await
-            .with_context(|| format!("fetching {ty}"))?;
-        let status = resp.status();
-        if !status.is_success() {
-            bail!("poe.ninja returned {status} for {ty} ({league})");
-        }
-        let text = resp.text().await?;
+            .with_context(|| format!("fetching {ty} ({league})"))?;
         let ov: Overview = serde_json::from_str(&text).with_context(|| format!("parsing {ty} response"))?;
         if ov.lines.is_empty() {
             empty_types.push(ty.clone());
         }
-        // `core.rates[x]` = units of x per 1 unit of the primary currency.
-        let to_div = if ov.core.primary == "divine" || ov.core.primary.is_empty() {
-            1.0
-        } else {
-            match ov.core.rates.get("divine") {
-                Some(r) if *r > 0.0 => *r,
-                _ => bail!("{ty}: unknown primary currency '{}'", ov.core.primary),
-            }
-        };
+        let to_div = divines_per_primary(&ov.core, ty)?;
         if ty == "Currency" {
             let ex_per_primary =
                 if ov.core.primary == "exalted" { Some(1.0) } else { ov.core.rates.get("exalted").copied() };
@@ -130,10 +198,62 @@ pub async fn fetch_prices(c: &reqwest::Client, league: &str, types: &[String]) -
             let name = names.get(l.id.as_str()).copied().unwrap_or(l.id.as_str()).to_string();
             prices.insert(
                 name,
-                Price { div: v * to_div, volume: l.volume_primary_value.unwrap_or(0.0) * to_div, category: ty.clone() },
+                Price {
+                    div: v * to_div,
+                    volume: l.volume_primary_value.unwrap_or(0.0) * to_div,
+                    category: ty.clone(),
+                    listings: None,
+                    source: None,
+                },
             );
         }
         raw.insert(ty.clone(), text);
+    }
+
+    // Uniques: NeverSink tiers them by base type, so each base gets the price of its most
+    // valuable unique that has enough listings (corrupted copies are ignored). A base whose
+    // uniques are all thinly listed keeps its best-listed price, which tiering then ignores.
+    let mut group_prices: BTreeMap<String, HashMap<String, Price>> = BTreeMap::new();
+    for (group, stypes) in plan.stash {
+        let mut bases: HashMap<String, Price> = HashMap::new();
+        let mut empty = Vec::new();
+        for ty in stypes {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            let text = get_text(c, plan.cache_dir, "stash/current/item/overview", &[("league", league), ("type", ty.as_str())])
+                .await
+                .with_context(|| format!("fetching {ty} ({league})"))?;
+            let ov: StashOverview = serde_json::from_str(&text).with_context(|| format!("parsing {ty} response"))?;
+            raw.insert(ty.clone(), text);
+            if ov.lines.is_empty() {
+                empty.push(ty.clone());
+                continue;
+            }
+            let Some(core) = &ov.core else { bail!("{ty}: response has prices but no currency rates") };
+            let to_div = divines_per_primary(core, ty)?;
+            for l in ov.lines.iter().filter(|l| !l.corrupted) {
+                let (Some(base), Some(v)) = (l.base_type.as_ref(), l.primary_value) else { continue };
+                let cand = Price {
+                    div: v * to_div,
+                    volume: 0.0,
+                    category: ty.clone(),
+                    listings: Some(l.listing_count),
+                    source: Some(l.name.clone()),
+                };
+                let ok = |p: &Price| p.listings.unwrap_or(0) >= plan.min_listings;
+                match bases.get(base) {
+                    Some(cur) if (ok(cur), cur.div) >= (ok(&cand), cand.div) => {}
+                    _ => {
+                        bases.insert(base.clone(), cand);
+                    }
+                }
+            }
+        }
+        if !stypes.is_empty() && empty.len() == stypes.len() {
+            empty_types.push(format!("{group} (all {} categories)", stypes.len()));
+        } else {
+            empty_types.extend(empty);
+        }
+        group_prices.insert(group.clone(), bases);
     }
     if types.iter().any(|t| t == "Currency") && empty_types.iter().any(|t| t == "Currency") {
         bail!("poe.ninja returned no Currency prices for {league}; refusing to sync");
@@ -141,7 +261,15 @@ pub async fn fetch_prices(c: &reqwest::Client, league: &str, types: &[String]) -
     if prices.is_empty() {
         bail!("poe.ninja returned no prices for {league}");
     }
-    Ok(PriceSnapshot { league: league.to_string(), fetched_at: chrono::Utc::now(), ex_per_div, prices, empty_types, raw })
+    Ok(PriceSnapshot {
+        league: league.to_string(),
+        fetched_at: chrono::Utc::now(),
+        ex_per_div,
+        prices,
+        group_prices,
+        empty_types,
+        raw,
+    })
 }
 
 /// Save a snapshot folder and prune old ones.

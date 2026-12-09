@@ -7,8 +7,21 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub const LADDER: [&str; 6] = ["s", "a", "b", "c", "d", "e"];
 
+/// Position of a tier on the price ladder (0 = best). NeverSink's unique tiers
+/// (`t1`, `t2`, `t3`, `hideable`) map onto S, A, B and C.
 pub fn ladder_index(t: &str) -> Option<usize> {
-    LADDER.iter().position(|x| *x == t)
+    match t {
+        "t1" => Some(0),
+        "t2" => Some(1),
+        "t3" => Some(2),
+        "hideable" => Some(3),
+        _ => LADDER.iter().position(|x| *x == t),
+    }
+}
+
+/// The tier of `ladder` (native names) at ladder position `i`, if present.
+fn at(ladder: &[String], i: usize) -> Option<&String> {
+    ladder.iter().find(|t| ladder_index(t) == Some(i))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -18,6 +31,13 @@ pub struct Price {
     /// Trade volume, in divines traded (poe.ninja `volumePrimaryValue`).
     pub volume: f64,
     pub category: String,
+    /// Stash-priced items (uniques): number of listings behind the price.
+    /// When set, it is checked against `min_listings` instead of `volume`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listings: Option<u32>,
+    /// Stash-priced items: the unique that set this base type's price.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -50,6 +70,8 @@ pub struct Move {
 pub struct TierParams {
     pub thresholds: BTreeMap<String, BTreeMap<String, f64>>, // type -> tier -> min div
     pub min_volume: f64,
+    /// Minimum listings for stash-priced items (uniques).
+    pub min_listings: u32,
     pub margin: f64,
     pub runs: u32,
     pub max_step: usize,
@@ -95,34 +117,22 @@ pub fn ladder_membership(
     (ladders, members)
 }
 
-fn tier_for(div: f64, thr: &BTreeMap<String, f64>) -> &'static str {
-    for t in &LADDER[..5] {
+fn tier_for(div: f64, thr: &BTreeMap<String, f64>) -> usize {
+    for (i, t) in LADDER[..5].iter().enumerate() {
         if let Some(min) = thr.get(*t) {
             if div >= *min {
-                return t;
+                return i;
             }
         }
     }
-    "e"
+    5
 }
 
-/// Nearest tier present in `ladder`, preferring worse tiers, then better ones.
-fn clamp(t: &str, ladder: &[String]) -> String {
-    if ladder.iter().any(|x| x == t) {
-        return t.to_string();
-    }
-    let i = ladder_index(t).unwrap_or(5);
-    for j in i + 1..LADDER.len() {
-        if ladder.iter().any(|x| x == LADDER[j]) {
-            return LADDER[j].to_string();
-        }
-    }
-    for j in (0..i).rev() {
-        if ladder.iter().any(|x| x == LADDER[j]) {
-            return LADDER[j].to_string();
-        }
-    }
-    t.to_string()
+/// The tier of `ladder` nearest to position `i`, preferring worse tiers, then better ones.
+fn clamp(i: usize, ladder: &[String]) -> String {
+    let i = i.min(LADDER.len() - 1);
+    let found = (i..LADDER.len()).chain((0..i).rev()).find_map(|j| at(ladder, j));
+    found.cloned().unwrap_or_else(|| LADDER[i].to_string())
 }
 
 fn strong_move(div: f64, prev: usize, target: usize, thr: &BTreeMap<String, f64>, margin: f64) -> bool {
@@ -140,6 +150,9 @@ pub struct TierInput<'a> {
     pub reference: &'a FilterDoc,
     pub managed: &'a [String],
     pub prices: &'a HashMap<String, Price>,
+    /// Prices that apply to one tier group only (e.g. unique base types for `uniques`),
+    /// keyed by group then name. They take precedence over `prices` for that group.
+    pub group_prices: &'a BTreeMap<String, HashMap<String, Price>>,
     pub pins: &'a BTreeMap<String, String>,
     pub adopt: &'a BTreeMap<String, String>,
     pub prev: &'a BTreeMap<String, ItemState>,
@@ -153,16 +166,14 @@ pub fn assign(input: &TierInput) -> Assignment {
 
     // Adopt brand-new items into their category's group (upstream tier = none).
     let mut adopted: HashSet<(String, String)> = HashSet::new();
-    for (name, price) in input.prices {
-        if known.contains(name) {
+    let general = input.prices.iter().filter_map(|(n, pr)| input.adopt.get(&pr.category).map(|ty| (ty, n, pr)));
+    let grouped = input.group_prices.iter().flat_map(|(ty, m)| m.iter().map(move |(n, pr)| (ty, n, pr)));
+    for (ty, name, price) in general.chain(grouped) {
+        if known.contains(name) || !ladders.contains_key(ty) || !liquid(price, p) {
             continue;
         }
-        if let Some(ty) = input.adopt.get(&price.category) {
-            if ladders.contains_key(ty) && price.volume >= p.min_volume {
-                members.entry(ty.clone()).or_default().insert(name.clone(), String::new());
-                adopted.insert((ty.clone(), name.clone()));
-            }
-        }
+        members.entry(ty.clone()).or_default().insert(name.clone(), String::new());
+        adopted.insert((ty.clone(), name.clone()));
     }
 
     let mut out = Assignment { ladders: ladders.clone(), ..Default::default() };
@@ -170,9 +181,13 @@ pub fn assign(input: &TierInput) -> Assignment {
         let ladder = &ladders[ty];
         let empty = BTreeMap::new();
         let thr = p.thresholds.get(ty).unwrap_or(&empty);
+        let own = input.group_prices.get(ty);
         for (name, upstream) in names {
             let key = format!("{ty}|{name}");
-            let price = input.prices.get(name);
+            let price = match own {
+                Some(m) => m.get(name),
+                None => input.prices.get(name),
+            };
             let is_new = adopted.contains(&(ty.clone(), name.clone()));
             let prev_state = input.prev.get(&key);
             let prev = match prev_state {
@@ -198,6 +213,14 @@ pub fn assign(input: &TierInput) -> Assignment {
     out
 }
 
+/// Enough trading behind a price to act on it.
+fn liquid(price: &Price, p: &TierParams) -> bool {
+    match price.listings {
+        Some(n) => n >= p.min_listings,
+        None => price.volume >= p.min_volume,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn decide(
     name: &str,
@@ -210,13 +233,14 @@ fn decide(
     prev_state: Option<&ItemState>,
     p: &TierParams,
 ) -> (String, Option<(String, u32)>, &'static str) {
-    if let Some(pin) = pins.get(name) {
-        if ladder.contains(pin) {
-            return (pin.clone(), None, "pin");
+    // Pins are letters (s..e) or the group's own tier names (t1, t2...).
+    if let Some(pin) = pins.get(name).and_then(|t| ladder_index(t)) {
+        if let Some(t) = at(ladder, pin) {
+            return (t.clone(), None, "pin");
         }
     }
     let Some(price) = price else { return (prev.to_string(), None, "no price") };
-    if price.volume < p.min_volume {
+    if !liquid(price, p) {
         return (prev.to_string(), None, "low volume");
     }
     let prev_i = ladder_index(prev).unwrap_or(5);
@@ -227,19 +251,19 @@ fn decide(
         return (prev.to_string(), None, "league start");
     }
     // Never let an item NeverSink rates S/A fall below C automatically.
-    if matches!(upstream, "s" | "a") && ti > 3 {
-        target = clamp("c", ladder);
+    if ladder_index(upstream).is_some_and(|u| u <= 1) && ti > 3 {
+        target = clamp(3, ladder);
         ti = ladder_index(&target).unwrap_or(3);
     }
     if let Some(ui) = ladder_index(upstream) {
         if ti > ui + p.max_below_upstream {
-            target = clamp(LADDER[(ui + p.max_below_upstream).min(5)], ladder);
+            target = clamp(ui + p.max_below_upstream, ladder);
             ti = ladder_index(&target).unwrap_or(5);
         }
     }
     if ti.abs_diff(prev_i) > p.max_step {
         let capped = if ti > prev_i { prev_i + p.max_step } else { prev_i - p.max_step };
-        target = clamp(LADDER[capped.min(5)], ladder);
+        target = clamp(capped, ladder);
         ti = ladder_index(&target).unwrap_or(5);
     }
     if ti == prev_i {
@@ -281,6 +305,7 @@ mod tests {
         TierParams {
             thresholds: [("currency".to_string(), t)].into(),
             min_volume: 1.0,
+            min_listings: 5,
             margin: 0.15,
             runs: 2,
             max_step: 2,
@@ -290,7 +315,7 @@ mod tests {
     }
 
     fn price(div: f64) -> Price {
-        Price { div, volume: 10.0, category: "Currency".into() }
+        Price { div, volume: 10.0, category: "Currency".into(), listings: None, source: None }
     }
 
     fn run(prices: &[(&str, f64)], pins: &[(&str, &str)], prev: &BTreeMap<String, ItemState>, p: &TierParams) -> Assignment {
@@ -299,7 +324,8 @@ mod tests {
         let prices: HashMap<String, Price> = prices.iter().map(|(n, v)| (n.to_string(), price(*v))).collect();
         let pins: BTreeMap<String, String> = pins.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
         let adopt = BTreeMap::new();
-        assign(&TierInput { reference: &d, managed: &managed, prices: &prices, pins: &pins, adopt: &adopt, prev, params: p })
+        let groups = BTreeMap::new();
+        assign(&TierInput { reference: &d, managed: &managed, prices: &prices, group_prices: &groups, pins: &pins, adopt: &adopt, prev, params: p })
     }
 
     #[test]
@@ -336,10 +362,11 @@ mod tests {
         // low volume keeps tier
         let d = doc();
         let mut prices = HashMap::new();
-        prices.insert("Regal Orb".to_string(), Price { div: 5.0, volume: 0.1, category: "Currency".into() });
+        prices.insert("Regal Orb".to_string(), Price { div: 5.0, volume: 0.1, category: "Currency".into(), listings: None, source: None });
         let managed = vec!["currency".to_string()];
         let empty = BTreeMap::new();
-        let r = assign(&TierInput { reference: &d, managed: &managed, prices: &prices, pins: &empty, adopt: &empty, prev: &prev, params: &params() });
+        let groups = BTreeMap::new();
+        let r = assign(&TierInput { reference: &d, managed: &managed, prices: &prices, group_prices: &groups, pins: &empty, adopt: &empty, prev: &prev, params: &params() });
         assert_eq!(r.tiers["currency"]["Regal Orb"], "b");
     }
 
@@ -359,5 +386,47 @@ mod tests {
         // Exalted (c) nearly worthless -> at most d
         let a = run(&[("Exalted Orb", 0.000001)], &[], &BTreeMap::new(), &p);
         assert_eq!(a.tiers["currency"]["Exalted Orb"], "d");
+    }
+
+    #[test]
+    fn uniques_use_their_own_tier_names_and_prices() {
+        let d = FilterDoc::parse(concat!(
+            "Show # $type->uniques $tier->t1\n\tRarity Unique\n\tBaseType == \"Gold Ring\"\n\n",
+            "Show # $type->uniques $tier->t2\n\tRarity Unique\n\tBaseType == \"Iron Ring\"\n\n",
+            "Show # $type->uniques $tier->t3boss\n\tRarity Unique\n\tBaseType == \"Boss Helm\"\n\n",
+            "Show # $type->uniques $tier->t3\n\tRarity Unique\n\tBaseType == \"Plain Vest\"\n\n",
+            "Show # $type->uniques $tier->hideable\n\tRarity Unique\n\tBaseType == \"Rusty Sword\"\n",
+        ));
+        let (ladders, members) = ladder_membership(&d, &["uniques".to_string()]);
+        assert_eq!(ladders["uniques"], vec!["t1", "t2", "t3", "hideable"]);
+        assert!(!members["uniques"].contains_key("Boss Helm"));
+
+        let thr: BTreeMap<String, f64> =
+            [("s", 5.0), ("a", 1.0), ("b", 0.1), ("c", 0.0)].iter().map(|(k, v)| (k.to_string(), *v)).collect();
+        let mut p = params();
+        p.thresholds = [("uniques".to_string(), thr)].into();
+        let up = |div: f64, n: u32| Price { div, volume: 0.0, category: "UniqueWeapons".into(), listings: Some(n), source: None };
+        let uniq: HashMap<String, Price> = [
+            ("Rusty Sword".to_string(), up(40.0, 30)), // hideable -> t1 (capped to 2 steps: t2)
+            ("Plain Vest".to_string(), up(2.0, 2)),    // too few listings: stays
+            ("New Base".to_string(), up(9.0, 12)),     // unknown base: adopted at t1
+        ]
+        .into();
+        // A same-named general price must not leak into the uniques group.
+        let general: HashMap<String, Price> = [("Gold Ring".to_string(), price(0.0001))].into();
+        let groups: BTreeMap<String, HashMap<String, Price>> = [("uniques".to_string(), uniq)].into();
+        let managed = vec!["uniques".to_string()];
+        let pins: BTreeMap<String, String> = [("Iron Ring".to_string(), "s".to_string())].into();
+        let empty = BTreeMap::new();
+        let a = assign(&TierInput {
+            reference: &d, managed: &managed, prices: &general, group_prices: &groups,
+            pins: &pins, adopt: &empty, prev: &BTreeMap::new(), params: &p,
+        });
+        let t = &a.tiers["uniques"];
+        assert_eq!(t["Rusty Sword"], "t2");
+        assert_eq!(t["Plain Vest"], "t3");
+        assert_eq!(t["New Base"], "t1");
+        assert_eq!(t["Gold Ring"], "t1");
+        assert_eq!(t["Iron Ring"], "t1");
     }
 }

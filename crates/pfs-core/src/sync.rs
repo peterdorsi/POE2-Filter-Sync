@@ -94,9 +94,16 @@ async fn sync_inner(paths: &Paths, opts: &SyncOptions) -> Result<SyncReport> {
         }
         None => cfg.league.trim().to_string(),
     };
-    let snap = ninja::fetch_prices(&client, &league, &cats.ninja_types).await?;
+    let cache_dir = paths.cache_dir();
+    let plan = ninja::FetchPlan {
+        exchange: &cats.ninja_types,
+        stash: &cats.stash,
+        min_listings: cfg.min_listings,
+        cache_dir: Some(&cache_dir),
+    };
+    let snap = ninja::fetch_prices(&client, &league, &plan).await?;
     for t in &snap.empty_types {
-        warnings.push(format!("poe.ninja returned no {t} prices; those items keep their tiers"));
+        warnings.push(format!("poe.ninja has no prices yet for {t}; those items keep their tiers"));
     }
     if !opts.dry_run {
         let _ = ninja::save_snapshot(&paths.snapshots_dir(), &snap, cfg.keep_snapshot_days);
@@ -120,6 +127,7 @@ async fn sync_inner(paths: &Paths, opts: &SyncOptions) -> Result<SyncReport> {
     let params = TierParams {
         thresholds,
         min_volume: cfg.min_volume,
+        min_listings: cfg.min_listings,
         margin: cfg.hysteresis_margin,
         runs: cfg.hysteresis_runs.max(1),
         max_step: cfg.max_step.max(1),
@@ -133,6 +141,7 @@ async fn sync_inner(paths: &Paths, opts: &SyncOptions) -> Result<SyncReport> {
         reference: &reference,
         managed: &cats.managed_types,
         prices: &snap.prices,
+        group_prices: &snap.group_prices,
         pins: &pins,
         adopt: &cats.adopt,
         prev: &prev,
@@ -152,6 +161,7 @@ async fn sync_inner(paths: &Paths, opts: &SyncOptions) -> Result<SyncReport> {
         let (base_doc, src) = base::load_base(paths, &up, n)?;
         let opts_r = RenderOptions {
             prices: &snap.prices,
+            group_prices: &snap.group_prices,
             ex_per_div: snap.ex_per_div,
             price_comments: cfg.price_comments,
             stamp: vec![
@@ -181,7 +191,10 @@ async fn sync_inner(paths: &Paths, opts: &SyncOptions) -> Result<SyncReport> {
     let high_tier = assignment
         .moves
         .iter()
-        .filter(|m| matches!(m.to.as_str(), "s" | "a") && !matches!(m.from.as_str(), "s" | "a"))
+        .filter(|m| {
+            let top = |t: &str| tiering::ladder_index(t).is_some_and(|i| i <= 1);
+            top(&m.to) && !top(&m.from)
+        })
         .cloned()
         .collect();
     Ok(SyncReport {
@@ -194,6 +207,6 @@ async fn sync_inner(paths: &Paths, opts: &SyncOptions) -> Result<SyncReport> {
         written,
         warnings,
         dry_run: opts.dry_run,
-        priced_items: snap.prices.len(),
+        priced_items: snap.prices.len() + snap.group_prices.values().map(|m| m.len()).sum::<usize>(),
     })
 }

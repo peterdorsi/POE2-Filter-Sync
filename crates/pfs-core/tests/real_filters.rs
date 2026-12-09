@@ -62,15 +62,26 @@ fn managed_types_exist_and_retier_validates() {
         // Price every currency item at 10x the S threshold -> big upward moves (step-capped).
         let mut prices = HashMap::new();
         for name in members["currency"].keys() {
-            prices.insert(name.clone(), Price { div: 5.0, volume: 100.0, category: "Currency".into() });
+            prices.insert(name.clone(), Price { div: 5.0, volume: 100.0, category: "Currency".into(), listings: None, source: None });
         }
         // and a brand-new essence to adopt
-        prices.insert("Essence of Testing".into(), Price { div: 0.3, volume: 50.0, category: "Essences".into() });
+        prices.insert("Essence of Testing".into(), Price { div: 0.3, volume: 50.0, category: "Essences".into(), listings: None, source: None });
+        // Uniques: every hideable base is suddenly worth 50 div; plus a base NeverSink doesn't know.
+        let mut uniq = HashMap::new();
+        let unique = |div: f64| Price { div, volume: 0.0, category: "UniqueArmours".into(), listings: Some(20), source: Some("Test".into()) };
+        let hideable: Vec<String> = members["uniques"].iter().filter(|(_, t)| *t == "hideable").map(|(n, _)| n.clone()).collect();
+        assert!(!hideable.is_empty());
+        for n in &hideable {
+            uniq.insert(n.clone(), unique(50.0));
+        }
+        uniq.insert("Testing Greathelm".to_string(), unique(8.0));
+        let groups: BTreeMap<String, HashMap<String, Price>> = [("uniques".to_string(), uniq)].into();
         let thr: BTreeMap<String, f64> =
             [("s", 0.5), ("a", 0.1), ("b", 0.02), ("c", 0.005), ("d", 0.001)].iter().map(|(k, v)| (k.to_string(), *v)).collect();
         let params = TierParams {
             thresholds: c.managed_types.iter().map(|t| (t.clone(), thr.clone())).collect(),
             min_volume: 1.0,
+            min_listings: 5,
             margin: 0.15,
             runs: 2,
             max_step: 2,
@@ -82,6 +93,7 @@ fn managed_types_exist_and_retier_validates() {
             reference: &doc,
             managed: &c.managed_types,
             prices: &prices,
+            group_prices: &groups,
             pins: &empty,
             adopt: &c.adopt,
             prev: &BTreeMap::new(),
@@ -89,15 +101,22 @@ fn managed_types_exist_and_retier_validates() {
         });
         assert!(!a.moves.is_empty());
         assert!(a.tiers["currency->essence"].contains_key("Essence of Testing"));
+        assert_eq!(a.tiers["uniques"]["Testing Greathelm"], "t1");
+        for n in &hideable {
+            // hideable -> t1 is 3 steps; the step cap stops it at t2 unless NeverSink also lists it higher.
+            assert!(matches!(a.tiers["uniques"][n].as_str(), "t1" | "t2"), "{n}");
+        }
         let out = apply(
             &doc,
             &a,
-            &RenderOptions { prices: &prices, ex_per_div: 300.0, price_comments: true, stamp: vec!["test".into()] },
+            &RenderOptions { prices: &prices, group_prices: &groups, ex_per_div: 300.0, price_comments: true, stamp: vec!["test".into()] },
         );
         validate(&doc, &out, &c.managed_types).unwrap();
         let (_, after) = ladder_membership(&out, &c.managed_types);
-        for (name, tier) in &a.tiers["currency"] {
-            assert_eq!(after["currency"].get(name), Some(tier), "{name}");
+        for ty in ["currency", "uniques"] {
+            for (name, tier) in &a.tiers[ty] {
+                assert_eq!(after[ty].get(name), Some(tier), "{ty} {name}");
+            }
         }
         // Untouched groups are byte-identical
         let non_managed = |d: &FilterDoc| {

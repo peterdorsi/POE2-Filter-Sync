@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub struct RenderOptions<'a> {
     pub prices: &'a HashMap<String, Price>,
+    /// Per-group prices (uniques by base type); used instead of `prices` for that group.
+    pub group_prices: &'a BTreeMap<String, HashMap<String, Price>>,
     pub ex_per_div: f64,
     pub price_comments: bool,
     pub stamp: Vec<String>,
@@ -88,7 +90,13 @@ pub fn apply(base: &FilterDoc, a: &Assignment, opts: &RenderOptions) -> FilterDo
                     if opts.price_comments && !names.is_empty() {
                         let priced: Vec<String> = names
                             .iter()
-                            .filter_map(|n| opts.prices.get(n).map(|p| format!("{n}={}", fmt_price(p.div, opts.ex_per_div))))
+                            .filter_map(|n| {
+                                let p = match opts.group_prices.get(&tag.ty) {
+                                    Some(m) => m.get(n),
+                                    None => opts.prices.get(n),
+                                }?;
+                                Some(format!("{n}={}", fmt_price(p.div, opts.ex_per_div)))
+                            })
                             .collect();
                         if !priced.is_empty() {
                             new_segments.push(Segment::Line(format!("{PFS_MARK} {}/{}: {}", tag.ty, tag.tier, priced.join(", "))));
@@ -167,7 +175,8 @@ mod tests {
             [("Orb A", "b"), ("Orb B", "a"), ("Orb X", "a")].iter().map(|(n, t)| (n.to_string(), t.to_string())).collect(),
         );
         let prices = HashMap::new();
-        let out = apply(&base, &a, &RenderOptions { prices: &prices, ex_per_div: 0.0, price_comments: false, stamp: vec![] });
+        let groups = BTreeMap::new();
+        let out = apply(&base, &a, &RenderOptions { prices: &prices, group_prices: &groups, ex_per_div: 0.0, price_comments: false, stamp: vec![] });
         let tiers: Vec<(String, Vec<String>)> =
             out.blocks().map(|b| (b.tag.clone().unwrap().tier, b.base_types().unwrap())).collect();
         assert_eq!(tiers[0], ("a".into(), vec!["Orb B".to_string()]));

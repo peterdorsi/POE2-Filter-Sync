@@ -149,7 +149,7 @@ async fn run() -> Result<()> {
         }
         Cmd::Pin { name, tier } => {
             let tier = tier.to_ascii_lowercase();
-            anyhow::ensure!(pfs_core::tiering::ladder_index(&tier).is_some(), "tier must be one of s a b c d e");
+            anyhow::ensure!(pfs_core::tiering::ladder_index(&tier).is_some(), "tier must be one of s a b c d e (uniques: t1 t2 t3 hideable)");
             let mut o: Overrides = load_toml(&paths.overrides())?;
             o.pins.insert(name.clone(), tier.clone());
             save_toml(&paths.overrides(), &o)?;

@@ -18,9 +18,14 @@ poe.ninja PoE2 prices ──────►├─► tiering (thresholds, hyster
                              └─► PFS_<n>_<Strictness>.filter in your PoE2 filter folder
 ```
 
-- Only the **letter tiers (S–E)** of these NeverSink groups are touched: currency, catalysts,
+- Only the **price tiers** of these NeverSink groups are touched: currency, catalysts,
   delirium emotions, essences, omens, fragments, lineage gems, socketables (runes, soul cores,
-  idols) and xeno-tiering. Everything else is byte-for-byte from the base.
+  idols), xeno-tiering (including Verisium alloys) and uniques. Everything else is
+  byte-for-byte from the base.
+- **Uniques** are tiered by base type, as NeverSink does: each base gets the price of its most
+  valuable unique that isn't corrupted and has at least 5 listings. Unique tiers `t1`, `t2`, `t3`
+  and `hideable` count as S, A, B and C; the default lines are 5, 1 and 0.1 div. Special unique
+  tiers (boss drops, multi-unique bases, corrupted) are never touched.
 - New items that poe.ninja lists but the filter doesn't know yet are added to their group.
 - **Safeguards:**
   - an item must clear a tier line by 15%, or stay past it for 2 syncs, before it moves;
@@ -97,6 +102,7 @@ version has no GitHub release.
 | `upstream.lock`, `upstream\` | The pinned NeverSink release |
 | `bases\` | Active FilterBlade bases and their history |
 | `snapshots\` | Raw poe.ninja data, 14 days |
+| `cache\ninja\` | Last poe.ninja responses and their ETags, for conditional requests |
 | `backups\` | Previous `PFS_*` files |
 | `history.jsonl`, `changelog.md` | Every sync and every tier move |
 | `advice\` | Reports from the optional Claude advisor (`advisor/PROMPT.md`) |
@@ -105,14 +111,20 @@ Set `PFS_HOME` to use another data folder (handy for testing).
 
 ## Data sources
 
-- poe.ninja PoE2 exchange overview:
-  `https://poe.ninja/poe2/api/economy/exchange/current/overview?league=<L>&type=<T>`.
-  This API is undocumented, so the app sends a descriptive User-Agent, fetches at most once an
-  hour, and pauses between requests.
+- poe.ninja's documented economy API (https://poe.ninja/docs/api):
+  - exchange overview, `.../poe2/api/economy/exchange/current/overview?league=<L>&type=<T>`,
+    for currency-like items (omens come from the `Ritual` category);
+  - stash item overview, `.../poe2/api/economy/stash/current/item/overview?league=<L>&type=<T>`,
+    for uniques.
+
+  As the docs ask, the app sends a User-Agent naming itself and this repo, revalidates
+  responses with ETags instead of re-downloading them, syncs at most once an hour (every 3 h
+  by default) and pauses between requests. The docs suggest that apps with many users proxy
+  through their own server; that isn't needed for one personal install.
 - NeverSink releases: `https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2`.
 
-**Not yet covered:** uniques (poe.ninja's PoE2 unique endpoint wasn't reachable between leagues)
-and omens as a separate category. Omens are already priced through the `Ritual` category.
+poe.ninja only has unique prices while a challenge league is running; until then uniques keep
+their NeverSink tiers.
 
 ## Development
 

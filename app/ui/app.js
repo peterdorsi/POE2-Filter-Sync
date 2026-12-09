@@ -4,6 +4,9 @@ const T = window.__TAURI__;
 const invoke = (cmd, args) => T.core.invoke(cmd, args);
 const $ = (id) => document.getElementById(id);
 const LADDER = ['s', 'a', 'b', 'c', 'd', 'e'];
+// NeverSink's unique tiers sit on the same ladder: t1 = S, t2 = A, t3 = B, hideable = C.
+const ALIAS = { t1: 's', t2: 'a', t3: 'b', hideable: 'c' };
+const rank = (t) => LADDER.indexOf(ALIAS[t] || t);
 
 let state = null;
 let leagues = null;
@@ -14,8 +17,10 @@ function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 function tierChip(t) {
-  const cls = LADDER.includes(t) ? t : 'new';
-  return `<span class="tier ${cls}">${esc(t || '?')}</span>`;
+  const k = ALIAS[t] || t;
+  const cls = LADDER.includes(k) ? k : 'new';
+  const label = t === 'hideable' ? 'hide' : t;
+  return `<span class="tier ${cls}">${esc(label || '?')}</span>`;
 }
 function when(iso) {
   if (!iso) return '—';
@@ -64,7 +69,7 @@ async function busy(btn, fn) {
 function movesTable(moves, withReason = true) {
   if (!moves || !moves.length) return '<div class="empty">No tier changes.</div>';
   const rows = moves.map((m) => {
-    const dir = LADDER.indexOf(m.to) < LADDER.indexOf(m.from) || m.from === 'new' ? 'up' : 'down';
+    const dir = rank(m.to) < rank(m.from) || m.from === 'new' ? 'up' : 'down';
     return `<tr><td class="name">${esc(m.name)}</td><td class="muted">${esc(m.ty)}</td>
       <td>${tierChip(m.from)}<span class="arrow ${dir}">→</span>${tierChip(m.to)}</td>
       <td class="num">${m.div != null ? m.div.toFixed(4) + ' div' : '—'}</td>
@@ -152,6 +157,7 @@ function renderSettings() {
   $('sStyle').value = c.upstream_style;
   $('sBackups').value = c.keep_backups;
   $('aVolume').value = c.min_volume;
+  $('aListings').value = c.min_listings;
   $('aMargin').value = Math.round(c.hysteresis_margin * 100);
   $('aRuns').value = c.hysteresis_runs;
   $('aStep').value = c.max_step;
@@ -193,6 +199,7 @@ $('settingsForm').addEventListener('submit', async (ev) => {
   c.upstream_style = $('sStyle').value;
   c.keep_backups = Math.max(1, parseInt($('sBackups').value) || 20);
   c.min_volume = Math.max(0, parseFloat($('aVolume').value) || 0);
+  c.min_listings = Math.max(0, parseInt($('aListings').value, 10) || 0);
   c.hysteresis_margin = Math.max(0, (parseFloat($('aMargin').value) || 0) / 100);
   c.hysteresis_runs = Math.max(1, parseInt($('aRuns').value) || 1);
   c.max_step = Math.max(1, parseInt($('aStep').value) || 1);
@@ -215,7 +222,8 @@ function renderThresholds() {
   const defRow = `<tr><td><b>Default</b></td>${tiers.map((t) => `<td><input type="number" step="any" min="0" data-ty="" data-t="${t}" value="${c.thresholds[t] ?? ''}"></td>`).join('')}</tr>`;
   const rows = state.managed_types.map((ty) => {
     const o = c.thresholds_by_type[ty] || {};
-    return `<tr><td>${esc(ty)}</td>${tiers.map((t) => `<td><input type="number" step="any" min="0" data-ty="${esc(ty)}" data-t="${t}" value="${o[t] ?? ''}" placeholder="${c.thresholds[t] ?? ''}"></td>`).join('')}</tr>`;
+    const d = (state.type_defaults || {})[ty] || c.thresholds;
+    return `<tr><td>${esc(ty)}</td>${tiers.map((t) => `<td><input type="number" step="any" min="0" data-ty="${esc(ty)}" data-t="${t}" value="${o[t] ?? ''}" placeholder="${d[t] ?? ''}"></td>`).join('')}</tr>`;
   });
   $('thrTable').innerHTML = head + '<tbody>' + defRow + rows.join('') + '</tbody>';
 }
@@ -261,8 +269,8 @@ async function searchItems() {
     return;
   }
   $('itemTable').innerHTML = `<thead><tr><th>Item</th><th>Group</th><th>Tier</th><th class="num">Price</th><th class="num">Volume</th><th>Pin</th></tr></thead><tbody>` +
-    rows.map((r) => `<tr><td class="name">${esc(r.name)}</td><td class="muted">${esc(r.ty)}</td><td>${tierChip(r.tier)}</td>
-      <td class="num">${price(r.div, r.ex)}</td><td class="num">${r.volume != null ? r.volume.toFixed(1) : '—'}</td>
+    rows.map((r) => `<tr><td class="name">${esc(r.name)}${r.source ? ` <span class="muted small">(${esc(r.source)})</span>` : ''}</td><td class="muted">${esc(r.ty)}</td><td>${tierChip(r.tier)}</td>
+      <td class="num">${price(r.div, r.ex)}</td><td class="num">${r.listings != null ? `${r.listings} listed` : r.volume != null ? r.volume.toFixed(1) : '—'}</td>
       <td><select data-name="${esc(r.name)}" class="pinSel"><option value="">—</option>${LADDER.map((t) => `<option value="${t}" ${r.pinned === t ? 'selected' : ''}>${t.toUpperCase()}</option>`).join('')}</select></td></tr>`).join('') + '</tbody>';
   $('itemTable').querySelectorAll('.pinSel').forEach((sel) => sel.addEventListener('change', async () => {
     const name = sel.dataset.name;

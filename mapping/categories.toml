@@ -1,13 +1,16 @@
 # Which poe.ninja categories to fetch and which NeverSink tier groups to re-tier.
 # Copy this file to %APPDATA%\pfs\categories.toml to override it.
 
-# poe.ninja PoE2 exchange categories (all verified to respond 2026-12-08).
+# poe.ninja PoE2 exchange categories (https://poe.ninja/docs/api, checked 2026-12-09).
+# "Ritual" is omens, "Delirium" liquid emotions, "Breach" catalysts, "Verisium" alloys.
 ninja_types = [
   "Currency", "Fragments", "Essences", "Runes", "SoulCores", "Abyss",
   "LineageSupportGems", "Idols", "Ritual", "Expedition", "Delirium", "Breach",
+  "Verisium",
 ]
 
-# NeverSink `$type->...` groups whose letter tiers (s, a, b, c, d, e) are re-tiered by price.
+# NeverSink `$type->...` groups whose price tiers are re-tiered: s, a, b, c, d, e
+# (uniques: t1, t2, t3, hideable).
 # Other tiers in these groups (exhide, restex, supplies, leveling...) are never touched.
 managed_types = [
   "currency",
@@ -19,6 +22,16 @@ managed_types = [
   "gems->lineage",
   "sockets->general",
   "xenotiering",
+  "uniques",
+]
+
+# poe.ninja stash item overview categories, priced per base type for one tier group.
+# NeverSink tiers uniques by base type, so a base gets the price of its most valuable
+# unique (non-corrupted, with at least `min_listings` listings).
+[stash]
+uniques = [
+  "UniqueWeapons", "UniqueArmours", "UniqueAccessories", "UniqueFlasks",
+  "UniqueCharms", "UniqueJewels", "UniqueSanctumRelics", "UniqueTablets",
 ]
 
 # Items poe.ninja knows but the filter does not mention anywhere yet (new league items)
@@ -32,3 +45,4 @@ LineageSupportGems = "gems->lineage"
 SoulCores = "sockets->general"
 Idols = "sockets->general"
 Runes = "sockets->general"
+Verisium = "xenotiering"

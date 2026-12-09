@@ -271,6 +271,8 @@ struct UiState {
     status_line: String,
     history: Vec<SyncRecord>,
     managed_types: Vec<String>,
+    /// Built-in thresholds for groups with their own scale (uniques).
+    type_defaults: BTreeMap<String, BTreeMap<String, f64>>,
     strictness_names: Vec<&'static str>,
     filter_dir: String,
     data_dir: String,
@@ -296,6 +298,12 @@ fn get_state(app: AppHandle) -> Result<UiState, String> {
         status_line: status_line(&status),
         status,
         history: history::recent(&st.paths, 30),
+        type_defaults: Categories::load(&st.paths)
+            .map_err(err)?
+            .managed_types
+            .iter()
+            .filter_map(|t| pfs_core::config::builtin_thresholds(t).map(|d| (t.clone(), d)))
+            .collect(),
         managed_types: Categories::load(&st.paths).map_err(err)?.managed_types,
         strictness_names: STRICTNESS_NAMES.to_vec(),
         data_dir: st.paths.root.display().to_string(),
@@ -372,7 +380,7 @@ fn reset_base(app: AppHandle, strictness: u8) -> Result<bool, String> {
 fn set_pin(app: AppHandle, name: String, tier: String) -> Result<(), String> {
     let tier = tier.to_ascii_lowercase();
     if ladder_index(&tier).is_none() {
-        return Err("tier must be one of s a b c d e".into());
+        return Err("tier must be one of s a b c d e (uniques: t1 t2 t3 hideable)".into());
     }
     let p = app.state::<AppState>().paths.overrides();
     let mut o: Overrides = load_toml(&p).map_err(err)?;
@@ -396,6 +404,9 @@ struct ItemRow {
     div: Option<f64>,
     ex: Option<f64>,
     volume: Option<f64>,
+    /// Uniques: listings behind the price, and which unique set it.
+    listings: Option<u32>,
+    source: Option<String>,
     pinned: Option<String>,
 }
 
@@ -414,7 +425,13 @@ fn search_items(app: AppHandle, query: String) -> Result<Vec<ItemRow>, String> {
             if !q.is_empty() && !name.to_lowercase().contains(&q) {
                 return None;
             }
-            let price = snap.as_ref().and_then(|sn| sn.prices.get(name).map(|p| (p.clone(), sn.ex_per_div)));
+            let price = snap.as_ref().and_then(|sn| {
+                let p = match sn.group_prices.get(ty) {
+                    Some(m) => m.get(name),
+                    None => sn.prices.get(name),
+                };
+                p.map(|p| (p.clone(), sn.ex_per_div))
+            });
             Some(ItemRow {
                 name: name.to_string(),
                 ty: ty.to_string(),
@@ -422,6 +439,8 @@ fn search_items(app: AppHandle, query: String) -> Result<Vec<ItemRow>, String> {
                 div: price.as_ref().map(|(p, _)| p.div),
                 ex: price.as_ref().map(|(p, r)| p.div * r),
                 volume: price.as_ref().map(|(p, _)| p.volume),
+                listings: price.as_ref().and_then(|(p, _)| p.listings),
+                source: price.as_ref().and_then(|(p, _)| p.source.clone()),
                 pinned: pins.pins.get(name).cloned(),
             })
         })
