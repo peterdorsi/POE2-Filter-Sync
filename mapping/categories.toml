@@ -1,0 +1,34 @@
+# Which poe.ninja categories to fetch and which NeverSink tier groups to re-tier.
+# Copy this file to %APPDATA%\pfs\categories.toml to override it.
+
+# poe.ninja PoE2 exchange categories (all verified to respond 2026-12-08).
+ninja_types = [
+  "Currency", "Fragments", "Essences", "Runes", "SoulCores", "Abyss",
+  "LineageSupportGems", "Idols", "Ritual", "Expedition", "Delirium", "Breach",
+]
+
+# NeverSink `$type->...` groups whose letter tiers (s, a, b, c, d, e) are re-tiered by price.
+# Other tiers in these groups (exhide, restex, supplies, leveling...) are never touched.
+managed_types = [
+  "currency",
+  "currency->catalysts",
+  "currency->emotions",
+  "currency->essence",
+  "currency->omen",
+  "fragments->generic",
+  "gems->lineage",
+  "sockets->general",
+  "xenotiering",
+]
+
+# Items poe.ninja knows but the filter does not mention anywhere yet (new league items)
+# are added to this group, so they stop showing up as "unknown" pink items.
+[adopt]
+Delirium = "currency->emotions"
+Breach = "currency->catalysts"
+Ritual = "currency->omen"
+Essences = "currency->essence"
+LineageSupportGems = "gems->lineage"
+SoulCores = "sockets->general"
+Idols = "sockets->general"
+Runes = "sockets->general"

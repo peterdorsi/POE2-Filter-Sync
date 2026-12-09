@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PoE2 Filter Sync</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="icon.png" alt="" width="28" height="28">
+      <div>
+        <h1>PoE2 Filter Sync</h1>
+        <div id="statusLine" class="muted">Loading…</div>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="btnPreview" class="ghost">Preview changes</button>
+      <button id="btnSync">Refresh now</button>
+    </div>
+  </header>
+
+  <nav id="tabs">
+    <button data-tab="overview" class="active">Overview</button>
+    <button data-tab="settings">Settings</button>
+    <button data-tab="tiers">Price tiers</button>
+    <button data-tab="pins">Items &amp; pins</button>
+    <button data-tab="bases">Bases</button>
+    <button data-tab="history">History</button>
+  </nav>
+
+  <main>
+    <!-- OVERVIEW -->
+    <section id="tab-overview" class="tab active">
+      <div class="cards">
+        <div class="card stat"><div class="label">Last sync</div><div class="value" id="ovLast">—</div><div class="sub" id="ovLastSub"></div></div>
+        <div class="card stat"><div class="label">Next sync</div><div class="value" id="ovNext">—</div><div class="sub" id="ovNextSub"></div></div>
+        <div class="card stat"><div class="label">League</div><div class="value" id="ovLeague">—</div><div class="sub" id="ovLeagueSub"></div></div>
+        <div class="card stat"><div class="label">NeverSink base</div><div class="value" id="ovUpstream">—</div><div class="sub" id="ovUpstreamSub"></div></div>
+      </div>
+      <div id="ovError" class="banner error hidden"></div>
+      <div class="card">
+        <div class="row between">
+          <h2 id="ovMovesTitle">Latest tier changes</h2>
+          <div class="row gap">
+            <label class="switch"><input type="checkbox" id="ovPaused"> Pause syncing</label>
+            <button id="btnRollback" class="ghost">Roll back last sync</button>
+            <button id="btnFolder" class="ghost">Open filter folder</button>
+          </div>
+        </div>
+        <p class="muted small">Filters are written as <code id="ovPrefix">PFS_*</code> next to your other filters. PoE2 does not reload filters by itself: pick the filter again in Options → Game after a sync.</p>
+        <div id="ovWarnings"></div>
+        <div id="ovMoves"></div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="tab-settings" class="tab">
+      <form id="settingsForm" class="card form">
+        <h2>Sync</h2>
+        <div class="grid2">
+          <label>League
+            <select id="sLeague"></select>
+            <span class="hint" id="sLeagueHint">Auto picks the current challenge league, or Standard between leagues.</span>
+          </label>
+          <label>Refresh every (hours)
+            <input type="number" id="sInterval" min="1" max="48" step="0.5">
+            <span class="hint">Minimum 1 hour, to be polite to poe.ninja.</span>
+          </label>
+        </div>
+        <fieldset>
+          <legend>Strictness levels to generate</legend>
+          <div id="sStrictness" class="checks"></div>
+        </fieldset>
+        <div class="grid2">
+          <label class="check"><input type="checkbox" id="sAutostart"> Start with Windows (in the tray)</label>
+          <label class="check"><input type="checkbox" id="sComments"> Add price comments to the filter</label>
+        </div>
+
+        <h2>Notifications</h2>
+        <div class="checks">
+          <label class="check"><input type="checkbox" id="tHigh"> Items moved into S/A tier</label>
+          <label class="check"><input type="checkbox" id="tUpdated"> Every update with changes</label>
+          <label class="check"><input type="checkbox" id="tFailure"> Sync failures</label>
+          <label class="check"><input type="checkbox" id="tUpstream"> New NeverSink releases</label>
+        </div>
+
+        <h2>Files</h2>
+        <div class="grid2">
+          <label>Filter folder
+            <input type="text" id="sFilterDir" placeholder="">
+            <span class="hint">Leave empty for Documents\My Games\Path of Exile 2.</span>
+          </label>
+          <label>Output file prefix
+            <input type="text" id="sPrefix">
+            <span class="hint">Files are named PREFIX_&lt;n&gt;_&lt;Strictness&gt;.filter.</span>
+          </label>
+          <label>NeverSink style
+            <select id="sStyle">
+              <option value="auto">Auto (match installed NeverSink filters)</option>
+              <option value="default">Default</option>
+              <option value="DARKMODE">Dark mode</option>
+              <option value="AURA">Aura</option>
+              <option value="COBALT">Cobalt</option>
+              <option value="MYTHIC">Mythic</option>
+              <option value="VAAL">Vaal</option>
+              <option value="ZEN">Zen</option>
+              <option value="CUSTOMSOUNDS">Custom sounds</option>
+            </select>
+            <span class="hint">Used when downloading NeverSink releases. FilterBlade imports keep their own look.</span>
+          </label>
+          <label>Backups to keep
+            <input type="number" id="sBackups" min="1" max="200">
+          </label>
+        </div>
+
+        <details>
+          <summary>Advanced tiering</summary>
+          <div class="grid3">
+            <label>Minimum trade volume (div)
+              <input type="number" id="aVolume" min="0" step="0.1">
+              <span class="hint">Below this, an item keeps its tier.</span>
+            </label>
+            <label>Hysteresis margin (%)
+              <input type="number" id="aMargin" min="0" max="100" step="1">
+              <span class="hint">Move at once only when clearly past a tier line.</span>
+            </label>
+            <label>Confirming syncs
+              <input type="number" id="aRuns" min="1" max="10">
+              <span class="hint">Otherwise move after this many syncs in a row.</span>
+            </label>
+            <label>Max tiers per sync
+              <input type="number" id="aStep" min="1" max="5">
+            </label>
+            <label>Max tiers below NeverSink
+              <input type="number" id="aBelow" min="0" max="5">
+              <span class="hint">Protects basics like Exalted Orbs from being hidden.</span>
+            </label>
+            <label>League-start window (hours)
+              <input type="number" id="aLeagueStart" min="0" max="336">
+              <span class="hint">After a league change, items only move up.</span>
+            </label>
+          </div>
+        </details>
+
+        <div class="row end gap">
+          <span id="settingsSaved" class="muted small"></span>
+          <button type="submit">Save settings</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- TIERS -->
+    <section id="tab-tiers" class="tab">
+      <div class="card">
+        <h2>Price thresholds</h2>
+        <p class="muted small">Minimum value in <b>divine orbs</b> for each tier. Anything cheaper is tier E. Leave a group's cell empty to use the default row. Only the letter tiers of these NeverSink groups are re-tiered; everything else in the filter is untouched.</p>
+        <div class="table-wrap"><table id="thrTable" class="grid"></table></div>
+        <div class="row end gap">
+          <button id="btnThrReset" class="ghost">Reset to defaults</button>
+          <button id="btnThrSave">Save thresholds</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- PINS -->
+    <section id="tab-pins" class="tab">
+      <div class="card">
+        <div class="row between">
+          <h2>Items</h2>
+          <input type="search" id="pinSearch" placeholder="Search items, e.g. Omen, Divine, Rune…">
+        </div>
+        <p class="muted small">Prices from the latest sync. Pin an item to keep it in a tier whatever the price does. Pins beat everything else.</p>
+        <div class="table-wrap"><table id="itemTable" class="list"></table></div>
+      </div>
+      <div class="card">
+        <h2>Your pins</h2>
+        <div id="pinList"></div>
+      </div>
+    </section>
+
+    <!-- BASES -->
+    <section id="tab-bases" class="tab">
+      <div class="card">
+        <div class="row between">
+          <h2>NeverSink upstream</h2>
+          <div class="row gap">
+            <button id="btnUpCheck" class="ghost">Check for updates</button>
+            <button id="btnUpUpdate">Update to latest</button>
+          </div>
+        </div>
+        <div id="upInfo" class="muted"></div>
+      </div>
+      <div class="card">
+        <h2>Bases per strictness</h2>
+        <p class="muted small">Customise colours, sounds and rules on <b>FilterBlade</b> (game: PoE2), download the filter, then import it here. Its look and rules are kept; only price tiers are updated. A new export replaces the old one.</p>
+        <label class="check"><input type="checkbox" id="keepPins"> Keep tier differences vs NeverSink as pins (only if you moved items yourself in FilterBlade)</label>
+        <div class="table-wrap"><table id="baseTable" class="list"></table></div>
+        <div id="importReport"></div>
+      </div>
+    </section>
+
+    <!-- HISTORY -->
+    <section id="tab-history" class="tab">
+      <div class="card">
+        <div class="row between">
+          <h2>Sync history</h2>
+          <div class="row gap">
+            <button id="btnChangelog" class="ghost">Open changelog</button>
+            <button id="btnData" class="ghost">Open data folder</button>
+          </div>
+        </div>
+        <div id="historyList"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="app.js"></script>
+</body>
+</html>

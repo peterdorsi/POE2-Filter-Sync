@@ -1,0 +1,124 @@
+# PoE2 Filter Sync
+
+A small Windows tray app (Rust + Tauri) that keeps **NeverSink's Path of Exile 2 loot filter**
+tiered by live **poe.ninja** prices, every few hours, without FilterBlade's paid auto-updater.
+You keep customising colours, sounds and rules on FilterBlade. This app only moves items between
+NeverSink's price tiers.
+
+> Not affiliated with or endorsed by Grinding Gear Games, NeverSink, FilterBlade or poe.ninja.
+
+## How it works
+
+```
+NeverSink release (GitHub)  ─┐
+  or your FilterBlade export ├─► base filter (looks + rules)
+                             │
+poe.ninja PoE2 prices ──────►├─► tiering (thresholds, hysteresis, pins, safeguards)
+                             │
+                             └─► PFS_<n>_<Strictness>.filter in your PoE2 filter folder
+```
+
+- Only the **letter tiers (S–E)** of these NeverSink groups are touched: currency, catalysts,
+  delirium emotions, essences, omens, fragments, lineage gems, socketables (runes, soul cores,
+  idols) and xeno-tiering. Everything else is byte-for-byte from the base.
+- New items that poe.ninja lists but the filter doesn't know yet are added to their group.
+- **Safeguards:**
+  - an item must clear a tier line by 15%, or stay past it for 2 syncs, before it moves;
+  - at most 2 tiers per sync, and at most 1 tier below NeverSink's own placement;
+  - an item NeverSink rates S or A never drops below C;
+  - for 48 h after a league change, items only move up;
+  - if a price category fails to download, nothing is written.
+- Output goes to new files (`PFS_*`), so your original filters stay as they are. The last 20
+  builds are kept as backups for rollback.
+- PoE2 doesn't reload filters on its own. After a sync, reselect the filter in Options → Game.
+
+## Install / run
+
+Requires Rust (stable) and WebView2, which ships with Windows 11.
+
+```powershell
+cargo build --release
+.\target\release\poe2-filter-sync.exe
+```
+
+On first run the settings window opens and the app registers itself to start with Windows (in
+the tray). To build an installer instead:
+
+```powershell
+cargo install tauri-cli --version "^2"
+cd app\src-tauri; cargo tauri build
+```
+
+### CLI
+
+The same engine as a command-line tool (`target\release\pfs.exe`):
+
+| Command | What it does |
+|---|---|
+| `pfs diff` | Show the tier moves a sync would make. Writes nothing. |
+| `pfs sync` | Fetch prices, re-tier and install the filters. |
+| `pfs rollback [n]` | Restore the filters from before the last sync (or the nth backup). |
+| `pfs status` | Show recent syncs, the upstream release and bases. |
+| `pfs leagues` | List the poe.ninja PoE2 leagues. |
+| `pfs pin "Orb of Chance" a` | Pin an item to a tier. `pfs unpin "Orb of Chance"` removes it. |
+| `pfs base import <file> [--pins]` | Use a FilterBlade export as the base for its strictness. |
+| `pfs base list` | Show which base each strictness uses. |
+| `pfs base reset <n>` | Go back to the plain NeverSink base for strictness `n`. |
+| `pfs upstream update` | Download a NeverSink release (latest by default). |
+| `pfs upstream status` | Show the pinned release and whether a newer one exists. |
+| `pfs upstream seed` | Use NeverSink filters already in your filter folder (works offline). |
+| `pfs config init` | Write a `config.toml` with all defaults. |
+
+## Customising with FilterBlade
+
+1. On FilterBlade (game: PoE2), change colours, sounds, beams and show/hide rules.
+2. Download the filter.
+3. In the app: **Bases → Import FilterBlade…** (or `pfs base import <file>`). You can also drop
+   the file in `%APPDATA%\pfs\bases\filterblade\`, and the next sync picks it up.
+
+The import reads the strictness and NeverSink version from the file header. It compares tier
+membership against that exact NeverSink release, or the nearest older one if FilterBlade's
+version has no GitHub release.
+
+- **Tier differences are reported, not pinned, by default.** FilterBlade exports often carry
+  FilterBlade's own economy tiering, so most differences aren't your choices.
+- Tick **Keep tier differences as pins** (`--pins`) only when the moves are yours.
+- When NeverSink publishes a new release, update the upstream and re-export from FilterBlade.
+  FilterBlade carries your changes forward.
+
+## Files (`%APPDATA%\pfs\`)
+
+| File | Contents |
+|---|---|
+| `config.toml` | All settings, also editable in the app |
+| `overrides.toml` | Your pins |
+| `derived_pins.toml` | Pins kept from FilterBlade imports |
+| `categories.toml` | Optional override of `mapping/categories.toml` |
+| `upstream.lock`, `upstream\` | The pinned NeverSink release |
+| `bases\` | Active FilterBlade bases and their history |
+| `snapshots\` | Raw poe.ninja data, 14 days |
+| `backups\` | Previous `PFS_*` files |
+| `history.jsonl`, `changelog.md` | Every sync and every tier move |
+| `advice\` | Reports from the optional Claude advisor (`advisor/PROMPT.md`) |
+
+Set `PFS_HOME` to use another data folder (handy for testing).
+
+## Data sources
+
+- poe.ninja PoE2 exchange overview:
+  `https://poe.ninja/poe2/api/economy/exchange/current/overview?league=<L>&type=<T>`.
+  This API is undocumented, so the app sends a descriptive User-Agent, fetches at most once an
+  hour, and pauses between requests.
+- NeverSink releases: `https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2`.
+
+**Not yet covered:** uniques (poe.ninja's PoE2 unique endpoint wasn't reachable between leagues)
+and omens as a separate category. Omens are already priced through the `Ritual` category.
+
+## Development
+
+```powershell
+cargo test --workspace
+```
+
+The tests also round-trip every NeverSink filter in your PoE2 filter folder byte for byte. Point
+`PFS_TEST_FILTER_DIR` elsewhere to use another folder.

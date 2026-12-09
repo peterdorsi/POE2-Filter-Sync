@@ -1,0 +1,17 @@
+[package]
+name = "pfs-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "pfs"
+path = "src/main.rs"
+
+[dependencies]
+pfs-core = { path = "../pfs-core" }
+anyhow.workspace = true
+clap.workspace = true
+tokio.workspace = true
+toml.workspace = true
+chrono.workspace = true

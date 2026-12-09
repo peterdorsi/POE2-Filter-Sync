@@ -1,0 +1,392 @@
+'use strict';
+
+const T = window.__TAURI__;
+const invoke = (cmd, args) => T.core.invoke(cmd, args);
+const $ = (id) => document.getElementById(id);
+const LADDER = ['s', 'a', 'b', 'c', 'd', 'e'];
+
+let state = null;
+let leagues = null;
+let lastReport = null;
+
+// ---------- helpers ----------
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function tierChip(t) {
+  const cls = LADDER.includes(t) ? t : 'new';
+  return `<span class="tier ${cls}">${esc(t || '?')}</span>`;
+}
+function when(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  const today = new Date();
+  const sameDay = d.toDateString() === today.toDateString();
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return sameDay ? time : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time}`;
+}
+function ago(iso) {
+  if (!iso) return '';
+  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
+  const h = Math.round(mins / 60);
+  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
+}
+function until(iso) {
+  if (!iso) return '';
+  const mins = Math.round((new Date(iso).getTime() - Date.now()) / 60000);
+  if (mins <= 0) return 'due now';
+  return mins < 60 ? `in ${mins} min` : `in ${(mins / 60).toFixed(1)} h`;
+}
+function price(div, ex) {
+  if (div == null) return '—';
+  if (div >= 1) return `${div.toFixed(2)} div`;
+  if (ex != null) return `${ex >= 10 ? ex.toFixed(0) : ex.toFixed(1)} ex`;
+  return `${div.toFixed(4)} div`;
+}
+let toastTimer;
+function notify(msg, ms = 3500) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.add('hidden'), ms);
+}
+async function busy(btn, fn) {
+  const label = btn.textContent;
+  btn.disabled = true;
+  try { return await fn(); }
+  catch (e) { notify(String(e), 7000); throw e; }
+  finally { btn.disabled = false; btn.textContent = label; }
+}
+
+function movesTable(moves, withReason = true) {
+  if (!moves || !moves.length) return '<div class="empty">No tier changes.</div>';
+  const rows = moves.map((m) => {
+    const dir = LADDER.indexOf(m.to) < LADDER.indexOf(m.from) || m.from === 'new' ? 'up' : 'down';
+    return `<tr><td class="name">${esc(m.name)}</td><td class="muted">${esc(m.ty)}</td>
+      <td>${tierChip(m.from)}<span class="arrow ${dir}">→</span>${tierChip(m.to)}</td>
+      <td class="num">${m.div != null ? m.div.toFixed(4) + ' div' : '—'}</td>
+      ${withReason ? `<td class="muted">${esc(m.reason)}</td>` : ''}</tr>`;
+  });
+  return `<div class="table-wrap"><table class="list"><thead><tr><th>Item</th><th>Group</th><th>Tier</th><th class="num">Price</th>${withReason ? '<th>Why</th>' : ''}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+}
+
+// ---------- tabs ----------
+document.querySelectorAll('#tabs button').forEach((b) => {
+  b.addEventListener('click', () => {
+    document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('active', x === b));
+    document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x.id === `tab-${b.dataset.tab}`));
+    if (b.dataset.tab === 'pins') searchItems();
+    if (b.dataset.tab === 'settings' && !leagues) loadLeagues();
+  });
+});
+
+// ---------- load / render ----------
+async function load() {
+  state = await invoke('get_state');
+  renderAll();
+}
+
+function renderAll() {
+  renderStatus(state.status, state.status_line);
+  renderOverview();
+  renderSettings();
+  renderThresholds();
+  renderPins();
+  renderBases();
+  renderHistory();
+}
+
+function renderStatus(s, line) {
+  $('statusLine').textContent = line || '';
+  $('btnSync').disabled = !!s.syncing;
+  $('btnSync').textContent = s.syncing ? 'Syncing…' : 'Refresh now';
+  $('ovLast').textContent = s.last_ok_at ? when(s.last_ok_at) : 'Never';
+  $('ovLastSub').textContent = s.last_ok_at ? `${ago(s.last_ok_at)} · ${s.last_moves} changes` : '';
+  $('ovNext').textContent = s.paused ? 'Paused' : when(s.next_at);
+  $('ovNextSub').textContent = s.paused ? '' : until(s.next_at);
+  $('ovLeague').textContent = s.league || '—';
+  $('ovPaused').checked = !!s.paused;
+  const err = $('ovError');
+  if (s.last_error) { err.textContent = `Last sync failed: ${s.last_error}`; err.classList.remove('hidden'); }
+  else err.classList.add('hidden');
+}
+
+function renderOverview() {
+  const c = state.config;
+  $('ovLeagueSub').textContent = c.league === 'auto' ? 'auto' : 'fixed in settings';
+  const up = state.upstream;
+  $('ovUpstream').textContent = up ? up.tag : 'Not downloaded';
+  const latest = state.status.latest_upstream;
+  $('ovUpstreamSub').textContent = up ? `${up.style}${latest && latest !== up.tag ? ` · ${latest} available` : ''}` : 'downloads on first sync';
+  $('ovPrefix').textContent = `${c.output_prefix}_<n>_<Strictness>.filter`;
+  if (lastReport) {
+    $('ovMovesTitle').textContent = lastReport.dry_run ? `Preview: ${lastReport.moves.length} changes (not written)` : `Latest sync: ${lastReport.moves.length} changes`;
+    $('ovWarnings').innerHTML = (lastReport.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('');
+    $('ovMoves').innerHTML = movesTable(lastReport.moves);
+  } else {
+    const last = state.history.find((h) => h.ok);
+    $('ovMovesTitle').textContent = last ? `Latest sync: ${last.moves.length} changes` : 'Latest tier changes';
+    $('ovWarnings').innerHTML = last ? (last.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('') : '';
+    $('ovMoves').innerHTML = last ? movesTable(last.moves) : '<div class="empty">No sync yet. Press “Refresh now”, or “Preview changes” to see what would change without writing anything.</div>';
+  }
+}
+
+function renderSettings() {
+  const c = state.config;
+  fillLeagueSelect();
+  $('sInterval').value = c.interval_hours;
+  $('sStrictness').innerHTML = state.strictness_names.map((n, i) =>
+    `<label class="check"><input type="checkbox" data-n="${i}" ${c.strictness.includes(i) ? 'checked' : ''}> ${i} · ${esc(n)}</label>`).join('');
+  $('sAutostart').checked = c.start_at_login;
+  $('sComments').checked = c.price_comments;
+  $('tHigh').checked = c.toasts.high_tier;
+  $('tUpdated').checked = c.toasts.updated;
+  $('tFailure').checked = c.toasts.failure;
+  $('tUpstream').checked = c.toasts.upstream;
+  $('sFilterDir').value = c.filter_dir;
+  $('sFilterDir').placeholder = state.filter_dir;
+  $('sPrefix').value = c.output_prefix;
+  $('sStyle').value = c.upstream_style;
+  $('sBackups').value = c.keep_backups;
+  $('aVolume').value = c.min_volume;
+  $('aMargin').value = Math.round(c.hysteresis_margin * 100);
+  $('aRuns').value = c.hysteresis_runs;
+  $('aStep').value = c.max_step;
+  $('aBelow').value = c.max_below_upstream;
+  $('aLeagueStart').value = c.league_start_hours;
+}
+
+function fillLeagueSelect() {
+  const c = state.config;
+  const sel = $('sLeague');
+  const names = leagues ? leagues.leagues : [];
+  const opts = [`<option value="auto">Auto${leagues ? ` (now: ${esc(leagues.auto)})` : ''}</option>`]
+    .concat(names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`));
+  if (c.league !== 'auto' && !names.includes(c.league)) opts.push(`<option value="${esc(c.league)}">${esc(c.league)}</option>`);
+  sel.innerHTML = opts.join('');
+  sel.value = c.league;
+}
+
+async function loadLeagues() {
+  try {
+    leagues = await invoke('list_leagues');
+    fillLeagueSelect();
+  } catch (e) {
+    $('sLeagueHint').textContent = `Could not load leagues: ${e}`;
+  }
+}
+
+$('settingsForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const c = structuredClone(state.config);
+  c.league = $('sLeague').value;
+  c.interval_hours = Math.max(1, parseFloat($('sInterval').value) || 3);
+  c.strictness = [...$('sStrictness').querySelectorAll('input:checked')].map((x) => +x.dataset.n);
+  c.start_at_login = $('sAutostart').checked;
+  c.price_comments = $('sComments').checked;
+  c.toasts = { high_tier: $('tHigh').checked, updated: $('tUpdated').checked, failure: $('tFailure').checked, upstream: $('tUpstream').checked };
+  c.filter_dir = $('sFilterDir').value.trim();
+  c.output_prefix = $('sPrefix').value.trim() || 'PFS';
+  c.upstream_style = $('sStyle').value;
+  c.keep_backups = Math.max(1, parseInt($('sBackups').value) || 20);
+  c.min_volume = Math.max(0, parseFloat($('aVolume').value) || 0);
+  c.hysteresis_margin = Math.max(0, (parseFloat($('aMargin').value) || 0) / 100);
+  c.hysteresis_runs = Math.max(1, parseInt($('aRuns').value) || 1);
+  c.max_step = Math.max(1, parseInt($('aStep').value) || 1);
+  c.max_below_upstream = Math.max(0, parseInt($('aBelow').value) || 0);
+  c.league_start_hours = Math.max(0, parseFloat($('aLeagueStart').value) || 0);
+  if (!c.strictness.length) { notify('Pick at least one strictness level.'); return; }
+  try {
+    await invoke('save_config', { config: c });
+    $('settingsSaved').textContent = 'Saved.';
+    setTimeout(() => ($('settingsSaved').textContent = ''), 2500);
+    await load();
+  } catch (e) { notify(String(e), 7000); }
+});
+
+// ---------- thresholds ----------
+function renderThresholds() {
+  const c = state.config;
+  const tiers = ['s', 'a', 'b', 'c', 'd'];
+  const head = `<thead><tr><th>Group</th>${tiers.map((t) => `<th>${tierChip(t)}</th>`).join('')}</tr></thead>`;
+  const defRow = `<tr><td><b>Default</b></td>${tiers.map((t) => `<td><input type="number" step="any" min="0" data-ty="" data-t="${t}" value="${c.thresholds[t] ?? ''}"></td>`).join('')}</tr>`;
+  const rows = state.managed_types.map((ty) => {
+    const o = c.thresholds_by_type[ty] || {};
+    return `<tr><td>${esc(ty)}</td>${tiers.map((t) => `<td><input type="number" step="any" min="0" data-ty="${esc(ty)}" data-t="${t}" value="${o[t] ?? ''}" placeholder="${c.thresholds[t] ?? ''}"></td>`).join('')}</tr>`;
+  });
+  $('thrTable').innerHTML = head + '<tbody>' + defRow + rows.join('') + '</tbody>';
+}
+
+$('btnThrSave').addEventListener('click', async () => {
+  const c = structuredClone(state.config);
+  c.thresholds = {};
+  c.thresholds_by_type = {};
+  let bad = false;
+  $('thrTable').querySelectorAll('input').forEach((inp) => {
+    const v = inp.value.trim();
+    if (v === '') { if (!inp.dataset.ty) bad = true; return; }
+    const num = parseFloat(v);
+    if (!(num >= 0)) { bad = true; return; }
+    if (!inp.dataset.ty) c.thresholds[inp.dataset.t] = num;
+    else (c.thresholds_by_type[inp.dataset.ty] ||= {})[inp.dataset.t] = num;
+  });
+  if (bad) { notify('Every default threshold needs a number ≥ 0.'); return; }
+  const order = ['s', 'a', 'b', 'c', 'd'].map((t) => c.thresholds[t]);
+  if (order.some((v, i) => i && v > order[i - 1])) { notify('Default thresholds must go down from S to D.'); return; }
+  await invoke('save_config', { config: c });
+  notify('Thresholds saved. They apply from the next sync.');
+  await load();
+});
+
+$('btnThrReset').addEventListener('click', async () => {
+  const c = structuredClone(state.config);
+  c.thresholds = structuredClone(state.defaults.thresholds);
+  c.thresholds_by_type = {};
+  await invoke('save_config', { config: c });
+  notify('Thresholds reset to defaults.');
+  await load();
+});
+
+// ---------- pins ----------
+let searchTimer;
+$('pinSearch').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(searchItems, 200); });
+
+async function searchItems() {
+  const rows = await invoke('search_items', { query: $('pinSearch').value.trim() });
+  if (!rows.length) {
+    $('itemTable').innerHTML = '<tbody><tr><td class="empty">No items yet. Run a sync first, or try another search.</td></tr></tbody>';
+    return;
+  }
+  $('itemTable').innerHTML = `<thead><tr><th>Item</th><th>Group</th><th>Tier</th><th class="num">Price</th><th class="num">Volume</th><th>Pin</th></tr></thead><tbody>` +
+    rows.map((r) => `<tr><td class="name">${esc(r.name)}</td><td class="muted">${esc(r.ty)}</td><td>${tierChip(r.tier)}</td>
+      <td class="num">${price(r.div, r.ex)}</td><td class="num">${r.volume != null ? r.volume.toFixed(1) : '—'}</td>
+      <td><select data-name="${esc(r.name)}" class="pinSel"><option value="">—</option>${LADDER.map((t) => `<option value="${t}" ${r.pinned === t ? 'selected' : ''}>${t.toUpperCase()}</option>`).join('')}</select></td></tr>`).join('') + '</tbody>';
+  $('itemTable').querySelectorAll('.pinSel').forEach((sel) => sel.addEventListener('change', async () => {
+    const name = sel.dataset.name;
+    if (sel.value) await invoke('set_pin', { name, tier: sel.value });
+    else await invoke('remove_pin', { name });
+    notify(sel.value ? `Pinned ${name} to ${sel.value.toUpperCase()}` : `Unpinned ${name}`);
+    state = await invoke('get_state');
+    renderPins();
+  }));
+}
+
+function renderPins() {
+  const pins = Object.entries(state.pins);
+  const derived = Object.keys(state.derived_pins).length;
+  $('pinList').innerHTML = (pins.length
+    ? pins.map(([n, t]) => `<span class="pin">${esc(n)} ${tierChip(t)}<button class="ghost small" data-unpin="${esc(n)}" title="Remove pin">✕</button></span>`).join('')
+    : '<div class="muted">No pins. Pick a tier in the Pin column above.</div>') +
+    (derived ? `<p class="muted small">${derived} more pins come from FilterBlade imports (see Bases).</p>` : '');
+  $('pinList').querySelectorAll('[data-unpin]').forEach((b) => b.addEventListener('click', async () => {
+    await invoke('remove_pin', { name: b.dataset.unpin });
+    state = await invoke('get_state');
+    renderPins();
+    if ($('tab-pins').classList.contains('active')) searchItems();
+  }));
+}
+
+// ---------- bases ----------
+function renderBases() {
+  const up = state.upstream;
+  const latest = state.status.latest_upstream;
+  $('upInfo').innerHTML = up
+    ? `Pinned: <b>NeverSink ${esc(up.tag)}</b> · style ${esc(up.style)} · ${up.source === 'local' ? 'from your local files' : 'from GitHub'}${up.fetched_at ? ` · fetched ${esc(when(up.fetched_at))}` : ''}${latest ? ` · latest release ${esc(latest)}${latest === up.tag ? ' (up to date)' : ''}` : ''}`
+    : 'No NeverSink release downloaded yet; the first sync downloads the latest one.';
+  const rows = state.strictness_names.map((name, n) => {
+    const b = state.bases.active[String(n)];
+    const used = state.config.strictness.includes(n);
+    const src = b
+      ? `FilterBlade · NeverSink ${esc(b.version)}<div class="muted small">imported ${esc(when(b.imported_at))}${b.derived_pins ? ` · ${b.derived_pins} pins` : ''}</div>`
+      : `NeverSink ${up ? esc(up.tag) : 'upstream'}`;
+    return `<tr><td>${n} · ${esc(name)}${used ? '' : ' <span class="muted small">(not generated)</span>'}</td><td class="name">${src}</td>
+      <td><div class="row gap"><button class="ghost small" data-import="${n}">Import FilterBlade…</button>${b ? `<button class="ghost small danger" data-reset="${n}">Use NeverSink</button>` : ''}</div></td></tr>`;
+  });
+  $('baseTable').innerHTML = `<thead><tr><th>Strictness</th><th>Base</th><th></th></tr></thead><tbody>${rows.join('')}</tbody>`;
+  $('baseTable').querySelectorAll('[data-import]').forEach((b) => b.addEventListener('click', () => importBase(b, +b.dataset.import)));
+  $('baseTable').querySelectorAll('[data-reset]').forEach((b) => b.addEventListener('click', async () => {
+    await invoke('reset_base', { strictness: +b.dataset.reset });
+    notify('Back to the NeverSink base. Applies from the next sync.');
+    await load();
+  }));
+}
+
+async function importBase(btn, n) {
+  await busy(btn, async () => {
+    btn.textContent = 'Importing…';
+    const r = await invoke('import_base', { strictness: null, keepPins: $('keepPins').checked });
+    if (!r) return;
+    const mismatch = r.strictness !== n ? `<div class="warn">⚠ The file is a strictness ${r.strictness} filter, so it was imported for ${r.strictness}, not ${n}.</div>` : '';
+    $('importReport').innerHTML = `<div class="card" style="margin-top:12px">
+      <b>Imported strictness ${r.strictness}</b> (NeverSink ${esc(r.version)})${r.unchanged ? ' — same file as before' : ''}<br>
+      ${Object.keys(r.candidates).length} tier differences vs NeverSink, ${Object.keys(r.derived_pins).length} kept as pins.
+      ${mismatch}${r.warnings.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('')}</div>`;
+    await load();
+  }).catch(() => {});
+}
+
+$('btnUpCheck').addEventListener('click', (e) => busy(e.target, async () => {
+  const r = await invoke('upstream_check');
+  notify(r.latest === r.pinned ? `Up to date (NeverSink ${r.latest}).` : `NeverSink ${r.latest} is available (you have ${r.pinned || 'none'}).`);
+  await load();
+}).catch(() => {}));
+
+$('btnUpUpdate').addEventListener('click', (e) => busy(e.target, async () => {
+  e.target.textContent = 'Downloading…';
+  const l = await invoke('upstream_update');
+  const fb = Object.keys(state.bases.active).length;
+  notify(`Now on NeverSink ${l.tag}.${fb ? ' Re-export your FilterBlade bases to pick up the new version.' : ''}`, 6000);
+  await load();
+}).catch(() => {}));
+
+// ---------- history ----------
+function renderHistory() {
+  if (!state.history.length) { $('historyList').innerHTML = '<div class="empty">No syncs yet.</div>'; return; }
+  $('historyList').innerHTML = state.history.map((h) => `<details class="hist"><summary>
+      <span class="badge ${h.ok ? 'ok' : 'fail'}">${h.ok ? 'OK' : 'FAILED'}</span>${esc(when(h.at))} · ${h.ok ? `${esc(h.league)} · ${h.moves.length} changes` : esc(h.error)}</summary>
+      ${(h.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('')}${h.ok ? movesTable(h.moves) : ''}</details>`).join('');
+}
+
+// ---------- actions ----------
+$('btnSync').addEventListener('click', (e) => busy(e.target, async () => {
+  lastReport = await invoke('sync_now', { dryRun: false });
+  notify(`Synced ${lastReport.league}: ${lastReport.moves.length} tier changes.`);
+  await load();
+}).catch(() => load()));
+
+$('btnPreview').addEventListener('click', (e) => busy(e.target, async () => {
+  e.target.textContent = 'Fetching prices…';
+  lastReport = await invoke('sync_now', { dryRun: true });
+  document.querySelector('#tabs button[data-tab="overview"]').click();
+  renderOverview();
+}).catch(() => {}));
+
+$('btnRollback').addEventListener('click', (e) => busy(e.target, async () => {
+  if (!confirm('Restore the filter files from before the last sync?')) return;
+  const files = await invoke('rollback', { n: 1 });
+  notify(`Restored ${files.length} files.`);
+}).catch(() => {}));
+
+$('ovPaused').addEventListener('change', async () => {
+  const c = structuredClone(state.config);
+  c.paused = $('ovPaused').checked;
+  await invoke('save_config', { config: c });
+  await load();
+});
+
+$('btnFolder').addEventListener('click', () => invoke('open_path', { which: 'filters' }).catch((e) => notify(String(e))));
+$('btnData').addEventListener('click', () => invoke('open_path', { which: 'data' }).catch((e) => notify(String(e))));
+$('btnChangelog').addEventListener('click', () => invoke('open_path', { which: 'changelog' }).catch((e) => notify(String(e))));
+
+T.event.listen('status', (ev) => {
+  if (!state) return;
+  state.status = ev.payload;
+  renderStatus(ev.payload, null);
+  invoke('get_state').then((s) => { state = s; $('statusLine').textContent = s.status_line; renderOverview(); renderHistory(); });
+});
+
+setInterval(() => state && renderStatus(state.status, state.status_line), 30000);
+load().catch((e) => notify(String(e), 8000));

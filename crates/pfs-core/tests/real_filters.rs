@@ -1,0 +1,115 @@
+//! Tests against real NeverSink PoE2 filters. They run on whatever NeverSink files are in
+//! the PoE2 filter folder (or `PFS_TEST_FILTER_DIR`) and are skipped when there are none.
+
+use pfs_core::config::{Categories, Config, DEFAULT_CATEGORIES};
+use pfs_core::parse::FilterDoc;
+use pfs_core::render::{apply, validate, RenderOptions};
+use pfs_core::tiering::{assign, ladder_membership, Price, TierInput, TierParams};
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+
+fn filter_files() -> Vec<PathBuf> {
+    let dir = std::env::var("PFS_TEST_FILTER_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| Config::default().filter_dir().unwrap_or_default());
+    let mut v: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    let n = p.file_name().unwrap().to_string_lossy().to_ascii_lowercase();
+                    n.starts_with("neversink") && n.ends_with(".filter")
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+fn cats() -> Categories {
+    toml::from_str(DEFAULT_CATEGORIES).unwrap()
+}
+
+#[test]
+fn round_trip_is_byte_identical() {
+    let files = filter_files();
+    if files.is_empty() {
+        eprintln!("no NeverSink filters found; skipping");
+        return;
+    }
+    for f in files {
+        let text = std::fs::read_to_string(&f).unwrap();
+        let doc = FilterDoc::parse(&text);
+        assert_eq!(doc.render(), text, "round trip differs for {}", f.display());
+        assert!(doc.tagged_block_count() > 300, "{} looks untagged", f.display());
+    }
+}
+
+#[test]
+fn managed_types_exist_and_retier_validates() {
+    let files = filter_files();
+    if files.is_empty() {
+        return;
+    }
+    let c = cats();
+    for f in files {
+        let doc = FilterDoc::parse(&std::fs::read_to_string(&f).unwrap());
+        let (ladders, members) = ladder_membership(&doc, &c.managed_types);
+        for t in &c.managed_types {
+            assert!(ladders.contains_key(t), "{t} missing in {}", f.display());
+        }
+        // Price every currency item at 10x the S threshold -> big upward moves (step-capped).
+        let mut prices = HashMap::new();
+        for name in members["currency"].keys() {
+            prices.insert(name.clone(), Price { div: 5.0, volume: 100.0, category: "Currency".into() });
+        }
+        // and a brand-new essence to adopt
+        prices.insert("Essence of Testing".into(), Price { div: 0.3, volume: 50.0, category: "Essences".into() });
+        let thr: BTreeMap<String, f64> =
+            [("s", 0.5), ("a", 0.1), ("b", 0.02), ("c", 0.005), ("d", 0.001)].iter().map(|(k, v)| (k.to_string(), *v)).collect();
+        let params = TierParams {
+            thresholds: c.managed_types.iter().map(|t| (t.clone(), thr.clone())).collect(),
+            min_volume: 1.0,
+            margin: 0.15,
+            runs: 2,
+            max_step: 2,
+            max_below_upstream: 1,
+            league_start: false,
+        };
+        let empty = BTreeMap::new();
+        let a = assign(&TierInput {
+            reference: &doc,
+            managed: &c.managed_types,
+            prices: &prices,
+            pins: &empty,
+            adopt: &c.adopt,
+            prev: &BTreeMap::new(),
+            params: &params,
+        });
+        assert!(!a.moves.is_empty());
+        assert!(a.tiers["currency->essence"].contains_key("Essence of Testing"));
+        let out = apply(
+            &doc,
+            &a,
+            &RenderOptions { prices: &prices, ex_per_div: 300.0, price_comments: true, stamp: vec!["test".into()] },
+        );
+        validate(&doc, &out, &c.managed_types).unwrap();
+        let (_, after) = ladder_membership(&out, &c.managed_types);
+        for (name, tier) in &a.tiers["currency"] {
+            assert_eq!(after["currency"].get(name), Some(tier), "{name}");
+        }
+        // Untouched groups are byte-identical
+        let non_managed = |d: &FilterDoc| {
+            d.blocks()
+                .filter(|b| b.tag.as_ref().is_some_and(|t| !c.managed_types.contains(&t.ty)))
+                .map(|b| b.lines.join("\n"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(non_managed(&doc), non_managed(&out));
+        // Re-parsing our own output and stripping our lines restores the same structure
+        let mut re = FilterDoc::parse(&out.render());
+        re.strip_pfs_lines();
+        assert_eq!(re.blocks().count(), doc.blocks().count());
+    }
+}

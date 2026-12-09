@@ -1,0 +1,199 @@
+//! The sync pipeline shared by the tray app and the CLI.
+
+use crate::base;
+use crate::config::{load_json, load_toml, save_json, Categories, Config, DerivedPins, Overrides, Paths};
+use crate::history::{self, SyncRecord};
+use crate::install;
+use crate::ninja;
+use crate::render::{self, RenderOptions};
+use crate::tiering::{self, Move, TierInput, TierParams, TierState};
+use crate::upstream;
+use anyhow::{Context, Result};
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Default)]
+pub struct SyncOptions {
+    pub dry_run: bool,
+    pub league: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SyncReport {
+    pub at: chrono::DateTime<chrono::Utc>,
+    pub league: String,
+    pub league_start: bool,
+    pub upstream: String,
+    pub moves: Vec<Move>,
+    /// Moves into S or A from a lower tier (toast-worthy).
+    pub high_tier: Vec<Move>,
+    pub written: Vec<String>,
+    pub warnings: Vec<String>,
+    pub dry_run: bool,
+    pub priced_items: usize,
+}
+
+pub async fn sync(paths: &Paths, opts: &SyncOptions) -> Result<SyncReport> {
+    let res = sync_inner(paths, opts).await;
+    if !opts.dry_run {
+        let rec = match &res {
+            Ok(r) => SyncRecord {
+                at: r.at,
+                ok: true,
+                error: None,
+                league: Some(r.league.clone()),
+                upstream: Some(r.upstream.clone()),
+                moves: r.moves.clone(),
+                written: r.written.clone(),
+                warnings: r.warnings.clone(),
+            },
+            Err(e) => SyncRecord {
+                at: chrono::Utc::now(),
+                ok: false,
+                error: Some(format!("{e:#}")),
+                league: None,
+                upstream: None,
+                moves: vec![],
+                written: vec![],
+                warnings: vec![],
+            },
+        };
+        let _ = history::append(paths, &rec);
+    }
+    res
+}
+
+async fn sync_inner(paths: &Paths, opts: &SyncOptions) -> Result<SyncReport> {
+    std::fs::create_dir_all(&paths.root)?;
+    let cfg: Config = load_toml(&paths.config())?;
+    let cats = Categories::load(paths)?;
+    let overrides: Overrides = load_toml(&paths.overrides())?;
+    let mut state: TierState = load_json(&paths.state())?;
+    let filter_dir = cfg.filter_dir()?;
+    let mut warnings = Vec::new();
+
+    let up = upstream::ensure(paths, &cfg.upstream_style, &filter_dir).await.context("loading NeverSink upstream")?;
+    for r in base::import_dropped(paths, &up, &cats).await {
+        match r {
+            Ok(rep) => warnings.push(format!(
+                "imported FilterBlade base for strictness {} ({} tier differences vs NeverSink not pinned)",
+                rep.strictness,
+                rep.candidates.len()
+            )),
+            Err(e) => warnings.push(format!("FilterBlade import failed: {e:#}")),
+        }
+    }
+    let derived: DerivedPins = load_toml(&paths.derived_pins())?;
+
+    let client = ninja::client()?;
+    let league = match &opts.league {
+        Some(l) => l.clone(),
+        None if cfg.league.eq_ignore_ascii_case("auto") || cfg.league.trim().is_empty() => {
+            let leagues = ninja::leagues(&client).await.context("fetching league list")?;
+            ninja::pick_league(&cfg.league, &leagues)
+        }
+        None => cfg.league.trim().to_string(),
+    };
+    let snap = ninja::fetch_prices(&client, &league, &cats.ninja_types).await?;
+    for t in &snap.empty_types {
+        warnings.push(format!("poe.ninja returned no {t} prices; those items keep their tiers"));
+    }
+    if !opts.dry_run {
+        let _ = ninja::save_snapshot(&paths.snapshots_dir(), &snap, cfg.keep_snapshot_days);
+    }
+
+    let now = chrono::Utc::now();
+    let mut seen_at = state.league_seen_at;
+    if state.league.as_deref() != Some(league.as_str()) {
+        seen_at = if state.league.is_some() { Some(now) } else { None };
+    }
+    let league_start = seen_at
+        .map(|t| (now - t).num_minutes() as f64 / 60.0 < cfg.league_start_hours)
+        .unwrap_or(false);
+
+    let available = up.available();
+    let ref_n = *available.iter().min().context("upstream has no filter files")?;
+    let reference = up.load_doc(paths, ref_n)?;
+
+    let thresholds: BTreeMap<String, BTreeMap<String, f64>> =
+        cats.managed_types.iter().map(|t| (t.clone(), cfg.thresholds_for(t))).collect();
+    let params = TierParams {
+        thresholds,
+        min_volume: cfg.min_volume,
+        margin: cfg.hysteresis_margin,
+        runs: cfg.hysteresis_runs.max(1),
+        max_step: cfg.max_step.max(1),
+        max_below_upstream: cfg.max_below_upstream,
+        league_start,
+    };
+    let mut pins = derived.merged();
+    pins.extend(overrides.pins.iter().map(|(k, v)| (k.clone(), v.to_ascii_lowercase())));
+    let prev = if state.league.as_deref() == Some(league.as_str()) { state.items.clone() } else { BTreeMap::new() };
+    let assignment = tiering::assign(&TierInput {
+        reference: &reference,
+        managed: &cats.managed_types,
+        prices: &snap.prices,
+        pins: &pins,
+        adopt: &cats.adopt,
+        prev: &prev,
+        params: &params,
+    });
+
+    let mut strictness = cfg.strictness.clone();
+    strictness.sort();
+    strictness.dedup();
+    let stamp_time = now.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M");
+    let mut outputs = Vec::new();
+    for n in strictness {
+        if !available.contains(&n) && !base::active_file(paths, n).exists() {
+            warnings.push(format!("no base filter for strictness {n}; skipped"));
+            continue;
+        }
+        let (base_doc, src) = base::load_base(paths, &up, n)?;
+        let opts_r = RenderOptions {
+            prices: &snap.prices,
+            ex_per_div: snap.ex_per_div,
+            price_comments: cfg.price_comments,
+            stamp: vec![
+                format!("poe2-filter-sync · generated {stamp_time} · league {league} · base {src}"),
+                "Do not edit this file: it is regenerated. Customise in FilterBlade and import, or pin items in the app."
+                    .to_string(),
+            ],
+        };
+        let out = render::apply(&base_doc, &assignment, &opts_r);
+        render::validate(&base_doc, &out, &cats.managed_types)
+            .with_context(|| format!("strictness {n} ({src})"))?;
+        outputs.push((n, out.render()));
+    }
+
+    let mut written = Vec::new();
+    if !opts.dry_run {
+        written = install::install(paths, &filter_dir, &cfg.output_prefix, &outputs, cfg.keep_backups)?
+            .into_iter()
+            .map(|p| p.display().to_string())
+            .collect();
+        state.items = assignment.state.clone();
+        state.league = Some(league.clone());
+        state.league_seen_at = seen_at;
+        save_json(&paths.state(), &state)?;
+    }
+
+    let high_tier = assignment
+        .moves
+        .iter()
+        .filter(|m| matches!(m.to.as_str(), "s" | "a") && !matches!(m.from.as_str(), "s" | "a"))
+        .cloned()
+        .collect();
+    Ok(SyncReport {
+        at: now,
+        league,
+        league_start,
+        upstream: up.tag.clone(),
+        moves: assignment.moves,
+        high_tier,
+        written,
+        warnings,
+        dry_run: opts.dry_run,
+        priced_items: snap.prices.len(),
+    })
+}

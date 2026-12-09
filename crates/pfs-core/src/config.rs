@@ -1,0 +1,226 @@
+//! Paths, user config, overrides and category mapping.
+
+use anyhow::{Context, Result};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+pub const STRICTNESS_NAMES: [&str; 7] =
+    ["Soft", "Regular", "Semi-Strict", "Strict", "Very Strict", "Uber Strict", "Uber Plus Strict"];
+
+/// All on-disk locations. Root is `%APPDATA%\pfs` unless `PFS_HOME` is set.
+#[derive(Debug, Clone)]
+pub struct Paths {
+    pub root: PathBuf,
+}
+
+impl Paths {
+    pub fn from_env() -> Result<Paths> {
+        if let Ok(h) = std::env::var("PFS_HOME") {
+            return Ok(Paths { root: PathBuf::from(h) });
+        }
+        let base = directories::BaseDirs::new().context("cannot locate %APPDATA%")?;
+        Ok(Paths { root: base.config_dir().join("pfs") })
+    }
+    pub fn at(root: impl Into<PathBuf>) -> Paths {
+        Paths { root: root.into() }
+    }
+    pub fn config(&self) -> PathBuf { self.root.join("config.toml") }
+    pub fn overrides(&self) -> PathBuf { self.root.join("overrides.toml") }
+    pub fn derived_pins(&self) -> PathBuf { self.root.join("derived_pins.toml") }
+    pub fn categories(&self) -> PathBuf { self.root.join("categories.toml") }
+    pub fn state(&self) -> PathBuf { self.root.join("state.json") }
+    pub fn upstream_lock(&self) -> PathBuf { self.root.join("upstream.lock") }
+    pub fn upstream_dir(&self) -> PathBuf { self.root.join("upstream") }
+    pub fn bases_dir(&self) -> PathBuf { self.root.join("bases") }
+    pub fn snapshots_dir(&self) -> PathBuf { self.root.join("snapshots") }
+    pub fn backups_dir(&self) -> PathBuf { self.root.join("backups") }
+    pub fn history(&self) -> PathBuf { self.root.join("history.jsonl") }
+    pub fn changelog(&self) -> PathBuf { self.root.join("changelog.md") }
+    pub fn advice_dir(&self) -> PathBuf { self.root.join("advice") }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Toasts {
+    pub high_tier: bool,
+    pub failure: bool,
+    pub upstream: bool,
+    pub updated: bool,
+}
+impl Default for Toasts {
+    fn default() -> Self {
+        Toasts { high_tier: true, failure: true, upstream: true, updated: false }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    /// "auto" = current challenge league (falls back to Standard), or an exact league name.
+    pub league: String,
+    /// Strictness levels (0-6) to generate.
+    pub strictness: Vec<u8>,
+    pub interval_hours: f64,
+    pub start_at_login: bool,
+    pub paused: bool,
+    /// Output filter folder. Empty = Documents\My Games\Path of Exile 2.
+    pub filter_dir: String,
+    pub output_prefix: String,
+    /// NeverSink style folder: "auto", "default", or e.g. "DARKMODE".
+    pub upstream_style: String,
+    /// Items with less trade volume than this (in divines traded) keep their current tier.
+    pub min_volume: f64,
+    pub hysteresis_margin: f64,
+    pub hysteresis_runs: u32,
+    pub max_step: usize,
+    /// How many tiers below NeverSink's own tier an item may fall (protects basics like Exalted Orb).
+    pub max_below_upstream: usize,
+    pub league_start_hours: f64,
+    pub price_comments: bool,
+    pub keep_backups: usize,
+    pub keep_snapshot_days: i64,
+    /// Minimum value in divines for each tier; anything lower is tier `e`.
+    pub thresholds: BTreeMap<String, f64>,
+    /// Per-group threshold overrides, e.g. `[thresholds_by_type."currency->omen"]`.
+    pub thresholds_by_type: BTreeMap<String, BTreeMap<String, f64>>,
+    pub toasts: Toasts,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        let thresholds = [("s", 0.5), ("a", 0.1), ("b", 0.02), ("c", 0.005), ("d", 0.001)]
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect();
+        Config {
+            league: "auto".into(),
+            strictness: (0..7).collect(),
+            interval_hours: 3.0,
+            start_at_login: true,
+            paused: false,
+            filter_dir: String::new(),
+            output_prefix: "PFS".into(),
+            upstream_style: "auto".into(),
+            min_volume: 1.0,
+            hysteresis_margin: 0.15,
+            hysteresis_runs: 2,
+            max_step: 2,
+            max_below_upstream: 1,
+            league_start_hours: 48.0,
+            price_comments: true,
+            keep_backups: 20,
+            keep_snapshot_days: 14,
+            thresholds,
+            thresholds_by_type: BTreeMap::new(),
+            toasts: Toasts::default(),
+        }
+    }
+}
+
+impl Config {
+    pub fn filter_dir(&self) -> Result<PathBuf> {
+        if !self.filter_dir.trim().is_empty() {
+            return Ok(PathBuf::from(self.filter_dir.trim()));
+        }
+        let ud = directories::UserDirs::new().context("cannot locate user folders")?;
+        let docs = ud.document_dir().context("cannot locate Documents")?;
+        Ok(docs.join("My Games").join("Path of Exile 2"))
+    }
+
+    pub fn thresholds_for(&self, ty: &str) -> BTreeMap<String, f64> {
+        let mut t = self.thresholds.clone();
+        if let Some(o) = self.thresholds_by_type.get(ty) {
+            t.extend(o.iter().map(|(k, v)| (k.clone(), *v)));
+        }
+        t
+    }
+}
+
+/// Manual pins: item name -> tier letter. Highest priority.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Overrides {
+    pub pins: BTreeMap<String, String>,
+}
+
+/// Pins derived from FilterBlade imports, per strictness ("0".."6").
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DerivedPins {
+    pub by_strictness: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+impl DerivedPins {
+    pub fn merged(&self) -> BTreeMap<String, String> {
+        let mut m = BTreeMap::new();
+        for pins in self.by_strictness.values() {
+            m.extend(pins.iter().map(|(k, v)| (k.clone(), v.clone())));
+        }
+        m
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Categories {
+    pub ninja_types: Vec<String>,
+    pub managed_types: Vec<String>,
+    #[serde(default)]
+    pub adopt: BTreeMap<String, String>,
+}
+
+pub const DEFAULT_CATEGORIES: &str = include_str!("../../../mapping/categories.toml");
+
+impl Categories {
+    pub fn load(paths: &Paths) -> Result<Categories> {
+        let p = paths.categories();
+        let text = if p.exists() { std::fs::read_to_string(&p)? } else { DEFAULT_CATEGORIES.to_string() };
+        toml::from_str(&text).with_context(|| format!("parsing {}", p.display()))
+    }
+}
+
+pub fn load_toml<T: DeserializeOwned + Default>(path: &Path) -> Result<T> {
+    if !path.exists() {
+        return Ok(T::default());
+    }
+    let text = std::fs::read_to_string(path)?;
+    toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+}
+
+pub fn save_toml<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    if let Some(p) = path.parent() {
+        std::fs::create_dir_all(p)?;
+    }
+    write_atomic(path, toml::to_string_pretty(value)?.as_bytes())
+}
+
+pub fn load_json<T: DeserializeOwned + Default>(path: &Path) -> Result<T> {
+    if !path.exists() {
+        return Ok(T::default());
+    }
+    let text = std::fs::read_to_string(path)?;
+    serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+}
+
+pub fn save_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    if let Some(p) = path.parent() {
+        std::fs::create_dir_all(p)?;
+    }
+    write_atomic(path, serde_json::to_string_pretty(value)?.as_bytes())
+}
+
+/// Write to `<path>.tmp` then rename over the target, so readers never see a half-written file.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    let tmp = path.with_extension(format!(
+        "{}.tmp",
+        path.extension().and_then(|e| e.to_str()).unwrap_or("")
+    ));
+    std::fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
+    std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))?;
+    Ok(())
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    hex::encode(sha2::Sha256::digest(bytes))
+}
