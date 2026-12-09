@@ -19,6 +19,8 @@ static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""([^"]*)""#).unw
 
 /// Marker for lines this tool adds, so they can be stripped from a base before re-rendering.
 pub const PFS_MARK: &str = "# pfs";
+/// Header marker of stack rules this tool adds (`Show # pfs-stack ...`).
+pub const PFS_STACK: &str = "# pfs-stack";
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Tag {
@@ -58,6 +60,11 @@ impl Block {
             .and_then(|c| c.get(1))
             .map(|m| m.as_str())
             .unwrap_or("")
+    }
+
+    /// A stack rule added by this tool.
+    pub fn is_pfs_stack(&self) -> bool {
+        self.lines[0].contains(PFS_STACK)
     }
 
     fn basetype_index(&self) -> Option<usize> {
@@ -220,7 +227,17 @@ impl FilterDoc {
 
     /// Remove lines previously added by this tool.
     pub fn strip_pfs_lines(&mut self) {
-        self.segments.retain(|s| !matches!(s, Segment::Line(l) if l.starts_with(PFS_MARK)));
+        // Stack rules are followed by one blank line, which goes with them.
+        let mut after_stack = false;
+        self.segments.retain(|s| {
+            let keep = match s {
+                Segment::Line(l) if after_stack && l.is_empty() => false,
+                Segment::Line(l) => !l.starts_with(PFS_MARK),
+                Segment::Block(b) => !b.is_pfs_stack(),
+            };
+            after_stack = matches!(s, Segment::Block(b) if b.is_pfs_stack());
+            keep
+        });
     }
 
     pub fn tagged_block_count(&self) -> usize {

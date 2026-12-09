@@ -27,6 +27,11 @@ poe.ninja PoE2 prices ──────►├─► tiering (thresholds, hyster
   and `hideable` count as S, A, B and C; the default lines are 5, 1 and 0.1 div. Special unique
   tiers (boss drops, multi-unique bases, corrupted) are never touched.
 - New items that poe.ninja lists but the filter doesn't know yet are added to their group.
+- **Stacks:** a stack of cheaper currency gets the style of the tier the whole stack is worth.
+  For each item, PFS adds a `StackSize >= N` rule (N = 3, 5, 10 or 20) styled like the higher
+  tier's own rule, just above that group's tiers. This covers currency, catalysts, emotions,
+  essences, omens and xeno-tiering items with enough trade volume. Turn it off in Settings
+  (`stack_tiers`), or change the sizes with `stack_sizes` in `config.toml`.
 - **Safeguards:**
   - an item must clear a tier line by 15%, or stay past it for 2 syncs, before it moves;
   - at most 2 tiers per sync, and at most 1 tier below NeverSink's own placement;

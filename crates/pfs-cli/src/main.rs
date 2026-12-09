@@ -250,11 +250,12 @@ fn toml_string(cfg: &Config) -> Result<String> {
 
 fn print_report(r: &pfs_core::SyncReport) {
     println!(
-        "{} · league {} · upstream {} · {} priced items{}",
+        "{} · league {} · upstream {} · {} priced items · {} stack rules{}",
         if r.dry_run { "DRY RUN" } else { "synced" },
         r.league,
         r.upstream,
         r.priced_items,
+        r.stack_rules,
         if r.league_start { " · league-start mode" } else { "" }
     );
     if r.moves.is_empty() {

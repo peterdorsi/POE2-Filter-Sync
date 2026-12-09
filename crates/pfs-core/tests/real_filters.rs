@@ -3,7 +3,7 @@
 
 use pfs_core::config::{Categories, Config, DEFAULT_CATEGORIES};
 use pfs_core::parse::FilterDoc;
-use pfs_core::render::{apply, validate, RenderOptions};
+use pfs_core::render::{apply, validate, RenderOptions, StackOptions};
 use pfs_core::tiering::{assign, ladder_membership, Price, TierInput, TierParams};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -64,6 +64,9 @@ fn managed_types_exist_and_retier_validates() {
         for name in members["currency"].keys() {
             prices.insert(name.clone(), Price { div: 5.0, volume: 100.0, category: "Currency".into(), listings: None, source: None });
         }
+        // one cheap currency item, so stacks of it reach higher tiers
+        let cheap = members["currency"].keys().next().unwrap().clone();
+        prices.insert(cheap.clone(), Price { div: 0.03, volume: 100.0, category: "Currency".into(), listings: None, source: None });
         // and a brand-new essence to adopt
         prices.insert("Essence of Testing".into(), Price { div: 0.3, volume: 50.0, category: "Essences".into(), listings: None, source: None });
         // Uniques: every hideable base is suddenly worth 50 div; plus a base NeverSink doesn't know.
@@ -109,9 +112,20 @@ fn managed_types_exist_and_retier_validates() {
         let out = apply(
             &doc,
             &a,
-            &RenderOptions { prices: &prices, group_prices: &groups, ex_per_div: 300.0, price_comments: true, stamp: vec!["test".into()] },
+            &RenderOptions { prices: &prices, group_prices: &groups, ex_per_div: 300.0, price_comments: true, stamp: vec!["test".into()], stacks: Some(StackOptions {
+                types: &c.stack_types,
+                sizes: &[3, 5, 10, 20],
+                thresholds: &params.thresholds,
+                min_volume: 1.0,
+            }) },
         );
         validate(&doc, &out, &c.managed_types).unwrap();
+        let stack_blocks: Vec<_> = out.blocks().filter(|b| b.is_pfs_stack()).collect();
+        assert!(
+            stack_blocks.iter().any(|b| b.base_types().unwrap().contains(&cheap)),
+            "no stack rule for {cheap} in {}",
+            f.display()
+        );
         let (_, after) = ladder_membership(&out, &c.managed_types);
         for ty in ["currency", "uniques"] {
             for (name, tier) in &a.tiers[ty] {

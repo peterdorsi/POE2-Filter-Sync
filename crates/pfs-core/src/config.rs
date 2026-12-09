@@ -82,6 +82,10 @@ pub struct Config {
     pub max_below_upstream: usize,
     pub league_start_hours: f64,
     pub price_comments: bool,
+    /// Show stacks of cheaper currency in a higher tier once the stack is worth it.
+    pub stack_tiers: bool,
+    /// Stack sizes that get their own rule.
+    pub stack_sizes: Vec<u32>,
     pub keep_backups: usize,
     pub keep_snapshot_days: i64,
     /// Minimum value in divines for each tier; anything lower is tier `e`.
@@ -114,6 +118,8 @@ impl Default for Config {
             max_below_upstream: 1,
             league_start_hours: 48.0,
             price_comments: true,
+            stack_tiers: true,
+            stack_sizes: vec![3, 5, 10, 20],
             keep_backups: 20,
             keep_snapshot_days: 14,
             thresholds,
@@ -184,6 +190,16 @@ pub struct Categories {
     pub stash: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     pub adopt: BTreeMap<String, String>,
+    /// Tier groups whose items stack, and so get stack rules.
+    #[serde(default = "default_stack_types")]
+    pub stack_types: Vec<String>,
+}
+
+fn default_stack_types() -> Vec<String> {
+    ["currency", "currency->catalysts", "currency->emotions", "currency->essence", "currency->omen", "xenotiering"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
 }
 
 pub const DEFAULT_CATEGORIES: &str = include_str!("../../../mapping/categories.toml");

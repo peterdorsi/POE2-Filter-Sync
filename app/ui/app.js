@@ -147,6 +147,7 @@ function renderSettings() {
     `<label class="check"><input type="checkbox" data-n="${i}" ${c.strictness.includes(i) ? 'checked' : ''}> ${i} · ${esc(n)}</label>`).join('');
   $('sAutostart').checked = c.start_at_login;
   $('sComments').checked = c.price_comments;
+  $('sStacks').checked = c.stack_tiers;
   $('tHigh').checked = c.toasts.high_tier;
   $('tUpdated').checked = c.toasts.updated;
   $('tFailure').checked = c.toasts.failure;
@@ -193,6 +194,7 @@ $('settingsForm').addEventListener('submit', async (ev) => {
   c.strictness = [...$('sStrictness').querySelectorAll('input:checked')].map((x) => +x.dataset.n);
   c.start_at_login = $('sAutostart').checked;
   c.price_comments = $('sComments').checked;
+  c.stack_tiers = $('sStacks').checked;
   c.toasts = { high_tier: $('tHigh').checked, updated: $('tUpdated').checked, failure: $('tFailure').checked, upstream: $('tUpstream').checked };
   c.filter_dir = $('sFilterDir').value.trim();
   c.output_prefix = $('sPrefix').value.trim() || 'PFS';
