@@ -161,6 +161,7 @@ async fn sync_inner(paths: &Paths, opts: &SyncOptions) -> Result<SyncReport> {
     let stamp_time = now.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M");
     let mut outputs = Vec::new();
     let mut stack_rules = 0;
+    let stack_limits = crate::config::StackLimits::load(paths)?;
     for n in strictness {
         if !available.contains(&n) && !base::active_file(paths, n).exists() {
             warnings.push(format!("no base filter for strictness {n}; skipped"));
@@ -182,6 +183,7 @@ async fn sync_inner(paths: &Paths, opts: &SyncOptions) -> Result<SyncReport> {
                 sizes: &cfg.stack_sizes,
                 thresholds: &params.thresholds,
                 min_volume: cfg.min_volume,
+                limits: &stack_limits.limits,
             }),
         };
         let out = render::apply(&base_doc, &assignment, &opts_r);

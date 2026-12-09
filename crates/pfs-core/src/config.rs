@@ -29,6 +29,7 @@ impl Paths {
     pub fn overrides(&self) -> PathBuf { self.root.join("overrides.toml") }
     pub fn derived_pins(&self) -> PathBuf { self.root.join("derived_pins.toml") }
     pub fn categories(&self) -> PathBuf { self.root.join("categories.toml") }
+    pub fn stack_limits(&self) -> PathBuf { self.root.join("stack_limits.toml") }
     pub fn state(&self) -> PathBuf { self.root.join("state.json") }
     pub fn upstream_lock(&self) -> PathBuf { self.root.join("upstream.lock") }
     pub fn upstream_dir(&self) -> PathBuf { self.root.join("upstream") }
@@ -203,6 +204,22 @@ fn default_stack_types() -> Vec<String> {
 }
 
 pub const DEFAULT_CATEGORIES: &str = include_str!("../../../mapping/categories.toml");
+pub const DEFAULT_STACK_LIMITS: &str = include_str!("../../../mapping/stack_limits.toml");
+
+/// Largest stack each item can drop in (item name -> limit). Bundled; no runtime source.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StackLimits {
+    pub limits: BTreeMap<String, u32>,
+}
+
+impl StackLimits {
+    pub fn load(paths: &Paths) -> Result<StackLimits> {
+        let p = paths.stack_limits();
+        let text = if p.exists() { std::fs::read_to_string(&p)? } else { DEFAULT_STACK_LIMITS.to_string() };
+        toml::from_str(&text).with_context(|| format!("parsing {}", p.display()))
+    }
+}
 
 impl Categories {
     pub fn load(paths: &Paths) -> Result<Categories> {
@@ -256,4 +273,17 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 pub fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::Digest;
     hex::encode(sha2::Sha256::digest(bytes))
+}
+
+#[cfg(test)]
+mod stack_limit_tests {
+    use super::*;
+
+    #[test]
+    fn bundled_stack_limits_parse() {
+        let l: StackLimits = toml::from_str(DEFAULT_STACK_LIMITS).unwrap();
+        assert!(l.limits.len() > 500);
+        assert_eq!(l.limits.get("Divine Orb"), Some(&10));
+        assert_eq!(l.limits.get("Omen of the Liege"), Some(&10));
+    }
 }

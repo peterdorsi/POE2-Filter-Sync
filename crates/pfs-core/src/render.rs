@@ -25,6 +25,8 @@ pub struct StackOptions<'a> {
     pub thresholds: &'a BTreeMap<String, BTreeMap<String, f64>>,
     /// Items traded less than this keep no stack rules (their price is unreliable).
     pub min_volume: f64,
+    /// Largest stack each item drops in; sizes above it are skipped. Unlisted items have no cap.
+    pub limits: &'a BTreeMap<String, u32>,
 }
 
 /// "Show stacks of N or more of these items with the style of `tier`."
@@ -60,13 +62,14 @@ fn stack_rules(
                 if p.div <= 0.0 || p.volume < so.min_volume {
                     continue;
                 }
+                let cap = so.limits.get(name).copied().unwrap_or(u32::MAX);
                 let mut best = u32::MAX;
                 for j in 0..i {
                     let (Some(_), Some(min)) = (native(j), thr.get(LADDER[j])) else { continue };
                     if *min <= 0.0 {
                         continue;
                     }
-                    if let Some(&n) = sizes.iter().find(|n| **n as f64 * p.div >= *min) {
+                    if let Some(&n) = sizes.iter().filter(|n| **n <= cap).find(|n| **n as f64 * p.div >= *min) {
                         if n < best {
                             grouped.entry((j, std::cmp::Reverse(n))).or_default().insert(name.clone());
                             best = n;
@@ -363,6 +366,8 @@ mod tests {
             ("Thin Orb".to_string(), p(0.03, 0.1)), // too little volume: no stack rules
         ]
         .into();
+        // Small Orb only stacks to 10, so its 20+ rule for S is impossible and dropped.
+        let limits: BTreeMap<String, u32> = [("Small Orb".to_string(), 10), ("Mid Orb".to_string(), 1)].into();
         let thr: BTreeMap<String, BTreeMap<String, f64>> = [(
             "currency".to_string(),
             [("s", 0.5), ("a", 0.1), ("b", 0.02), ("c", 0.005)].iter().map(|(k, v)| (k.to_string(), *v)).collect(),
@@ -376,7 +381,7 @@ mod tests {
             ex_per_div: 0.0,
             price_comments: false,
             stamp: vec![],
-            stacks: Some(StackOptions { types: &types, sizes: &[3, 5, 10, 20], thresholds: &thr, min_volume: 1.0 }),
+            stacks: Some(StackOptions { types: &types, sizes: &[3, 5, 10, 20], thresholds: &thr, min_volume: 1.0, limits: &limits }),
         };
         let out = apply(&base, &a, &opts);
         validate(&base, &out, &types).unwrap();
@@ -385,19 +390,13 @@ mod tests {
             .filter(|b| b.is_pfs_stack())
             .map(|b| (b.lines[..2].join("|"), b.base_types().unwrap()))
             .collect();
-        // Mid Orb: 3 x 0.2 = 0.6 reaches S. Small Orb: 20 x 0.03 = 0.6 reaches S, 5 x 0.03 = 0.15 reaches A.
-        assert_eq!(
-            rules,
-            vec![
-                ("Show # pfs-stack currency/s 20+|	StackSize >= 20".to_string(), vec!["Small Orb".to_string()]),
-                ("Show # pfs-stack currency/s 3+|	StackSize >= 3".to_string(), vec!["Mid Orb".to_string()]),
-                ("Show # pfs-stack currency/a 5+|	StackSize >= 5".to_string(), vec!["Small Orb".to_string()]),
-            ]
-        );
+        // Small Orb: 20 x 0.03 = 0.6 would reach S, but it stacks to 10; 5 x 0.03 = 0.15 reaches A.
+        // Mid Orb (3 x 0.2 = 0.6 would reach S) doesn't stack at all.
+        assert_eq!(rules, vec![("Show # pfs-stack currency/a 5+|	StackSize >= 5".to_string(), vec!["Small Orb".to_string()])]);
         // Stack rules come first and copy the target tier's style.
         let first = out.blocks().next().unwrap();
         assert!(first.is_pfs_stack());
-        assert!(first.lines.iter().any(|l| l == "	SetFontSize 45"));
+        assert!(first.lines.iter().any(|l| l == "	SetFontSize 42"));
         // Re-rendering from our own output drops the old stack rules first.
         let again = apply(&FilterDoc::parse(&out.render()), &a, &opts);
         assert_eq!(again.render(), out.render());

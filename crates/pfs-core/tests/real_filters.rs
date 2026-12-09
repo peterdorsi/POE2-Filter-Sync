@@ -117,6 +117,7 @@ fn managed_types_exist_and_retier_validates() {
                 sizes: &[3, 5, 10, 20],
                 thresholds: &params.thresholds,
                 min_volume: 1.0,
+                limits: &BTreeMap::new(),
             }) },
         );
         validate(&doc, &out, &c.managed_types).unwrap();
