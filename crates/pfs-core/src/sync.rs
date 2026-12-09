@@ -103,7 +103,11 @@ async fn sync_inner(paths: &Paths, opts: &SyncOptions) -> Result<SyncReport> {
     };
     let snap = ninja::fetch_prices(&client, &league, &plan).await?;
     for t in &snap.empty_types {
-        warnings.push(format!("poe.ninja has no prices yet for {t}; those items keep their tiers"));
+        warnings.push(if t.starts_with("uniques") {
+            "poe.ninja only prices uniques during challenge leagues; uniques keep their current tiers for now".to_string()
+        } else {
+            format!("poe.ninja has no prices for {t} right now; those items keep their current tiers")
+        });
     }
     if !opts.dry_run {
         let _ = ninja::save_snapshot(&paths.snapshots_dir(), &snap, cfg.keep_snapshot_days);
