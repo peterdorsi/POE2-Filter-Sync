@@ -7,8 +7,8 @@ use pfs_core::history::{self, SyncRecord};
 use pfs_core::tiering::{ladder_index, TierState};
 use pfs_core::upstream::{self, UpstreamLock};
 use pfs_core::{install, ninja, SyncOptions, SyncReport};
-use serde::Serialize;
-use std::collections::BTreeMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -450,6 +450,38 @@ fn search_items(app: AppHandle, query: String) -> Result<Vec<ItemRow>, String> {
     Ok(rows)
 }
 
+#[derive(Deserialize)]
+struct ArtRequest {
+    ty: String,
+    name: String,
+}
+
+/// Item art as data URLs, keyed "type|name". Art comes from the PoE CDN once and is
+/// cached in cache\art; items without art (or that fail to download) are left out.
+#[tauri::command]
+async fn item_art(app: AppHandle, items: Vec<ArtRequest>) -> Result<HashMap<String, String>, String> {
+    use base64::Engine;
+    let paths = app.state::<AppState>().paths.clone();
+    let Some(snap) = ninja::load_latest_snapshot(&paths.snapshots_dir()) else { return Ok(HashMap::new()) };
+    let client = ninja::client().map_err(err)?;
+    let dir = paths.art_dir();
+    let mut out = HashMap::new();
+    for it in items.iter().take(250) {
+        let Some(url) = pfs_core::art::icon_url(&snap, &it.ty, &it.name) else { continue };
+        match pfs_core::art::get(&client, &dir, url).await {
+            Ok((bytes, fresh)) => {
+                let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+                out.insert(format!("{}|{}", it.ty, it.name), format!("data:image/png;base64,{b64}"));
+                if fresh {
+                    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+                }
+            }
+            Err(_) => continue,
+        }
+    }
+    Ok(out)
+}
+
 #[derive(Serialize)]
 struct UpstreamInfo {
     pinned: Option<String>,
@@ -570,6 +602,7 @@ fn main() {
         .manage(AppState::new(paths))
         .invoke_handler(tauri::generate_handler![
             get_state,
+            item_art,
             save_config,
             list_leagues,
             sync_now,

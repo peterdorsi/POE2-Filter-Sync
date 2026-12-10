@@ -358,7 +358,7 @@ mod tests {
                 .map(|(n, t)| (n.to_string(), t.to_string()))
                 .collect(),
         );
-        let p = |div: f64, volume: f64| Price { div, volume, category: "Currency".into(), listings: None, source: None };
+        let p = |div: f64, volume: f64| Price { div, volume, category: "Currency".into(), listings: None, source: None, icon: None };
         let prices: HashMap<String, Price> = [
             ("Big Orb".to_string(), p(2.0, 50.0)),
             ("Mid Orb".to_string(), p(0.2, 50.0)),

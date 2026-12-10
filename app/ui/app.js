@@ -66,11 +66,66 @@ async function busy(btn, fn) {
   finally { btn.disabled = false; btn.textContent = label; }
 }
 
+// ---------- item art and group icons ----------
+const SVG = (d) => `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const GLYPH = {
+  coin: SVG('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/>'),
+  flask: SVG('<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/><path d="M7.5 15h9"/>'),
+  drop: SVG('<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>'),
+  spark: SVG('<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/>'),
+  eye: SVG('<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/>'),
+  shard: SVG('<path d="M12 3 4 10l8 11 8-11z"/><path d="M4 10h16"/>'),
+  gem: SVG('<path d="M6 4h12l3 5-9 11L3 9z"/><path d="M3 9h18M9 4l3 16 3-16"/>'),
+  hex: SVG('<path d="M12 3l7.5 4.5v9L12 21l-7.5-4.5v-9z"/>'),
+  hammer: SVG('<path d="M14 4l6 6-3 3-6-6zM11 7l-8 8 3 3 8-8"/>'),
+  crown: SVG('<path d="M4 18h16M4 18 3 7l5 4 4-6 4 6 5-4-1 11"/>'),
+  dot: SVG('<circle cx="12" cy="12" r="3"/>'),
+};
+const GROUPS = {
+  'currency': ['Currency', 'coin'],
+  'currency->catalysts': ['Catalysts', 'flask'],
+  'currency->emotions': ['Emotions', 'drop'],
+  'currency->essence': ['Essences', 'spark'],
+  'currency->omen': ['Omens', 'eye'],
+  'fragments->generic': ['Fragments', 'shard'],
+  'gems->lineage': ['Lineage gems', 'gem'],
+  'sockets->general': ['Socketables', 'hex'],
+  'xenotiering': ['Verisium', 'hammer'],
+  'uniques': ['Uniques', 'crown'],
+};
+const groupOf = (ty) => GROUPS[ty] || [ty, 'dot'];
+// Item cell: the group glyph until the item's art has loaded (or if it has none).
+function itemCell(ty, name, extra = '') {
+  return `<span class="item"><span class="icon" data-art="${esc(ty + '|' + name)}">${GLYPH[groupOf(ty)[1]]}</span><span>${esc(name)}${extra}</span></span>`;
+}
+function groupCell(ty) {
+  const [label, g] = groupOf(ty);
+  return `<span class="grp" title="${esc(ty)}">${GLYPH[g]}${esc(label)}</span>`;
+}
+const artCache = new Map(); // "ty|name" -> data URL, or '' when there is none
+async function hydrateArt(root = document) {
+  const slots = [...root.querySelectorAll('.icon[data-art]')];
+  const paint = () => slots.forEach((el) => {
+    const url = artCache.get(el.dataset.art);
+    if (url) { el.innerHTML = `<img src="${url}" alt="">`; el.classList.add('art'); el.removeAttribute('data-art'); }
+  });
+  paint();
+  const want = [...new Set(slots.map((el) => el.dataset.art).filter((k) => k && !artCache.has(k)))];
+  for (let i = 0; i < want.length; i += 25) {
+    const batch = want.slice(i, i + 25);
+    const items = batch.map((k) => { const j = k.indexOf('|'); return { ty: k.slice(0, j), name: k.slice(j + 1) }; });
+    let got = {};
+    try { got = await invoke('item_art', { items }); } catch { /* keep glyphs */ }
+    batch.forEach((k) => artCache.set(k, got[k] || ''));
+    paint();
+  }
+}
+
 function movesTable(moves, withReason = true) {
   if (!moves || !moves.length) return '<div class="empty">No tier changes.</div>';
   const rows = moves.map((m) => {
     const dir = rank(m.to) < rank(m.from) || m.from === 'new' ? 'up' : 'down';
-    return `<tr><td class="name">${esc(m.name)}</td><td class="muted">${esc(m.ty)}</td>
+    return `<tr><td class="name">${itemCell(m.ty, m.name)}</td><td class="muted">${groupCell(m.ty)}</td>
       <td>${tierChip(m.from)}<span class="arrow ${dir}">→</span>${tierChip(m.to)}</td>
       <td class="num">${m.div != null ? m.div.toFixed(4) + ' div' : '—'}</td>
       ${withReason ? `<td class="muted">${esc(m.reason)}</td>` : ''}</tr>`;
@@ -137,6 +192,7 @@ function renderOverview() {
     $('ovWarnings').innerHTML = last ? (last.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('') : '';
     $('ovMoves').innerHTML = last ? movesTable(last.moves) : '<div class="empty">No sync yet. Press “Refresh now”, or “Preview changes” to see what would change without writing anything.</div>';
   }
+  hydrateArt($('ovMoves'));
 }
 
 function renderSettings() {
@@ -271,9 +327,10 @@ async function searchItems() {
     return;
   }
   $('itemTable').innerHTML = `<thead><tr><th>Item</th><th>Group</th><th>Tier</th><th class="num">Price</th><th class="num">Volume</th><th>Pin</th></tr></thead><tbody>` +
-    rows.map((r) => `<tr><td class="name">${esc(r.name)}${r.source ? ` <span class="muted small">(${esc(r.source)})</span>` : ''}</td><td class="muted">${esc(r.ty)}</td><td>${tierChip(r.tier)}</td>
+    rows.map((r) => `<tr><td class="name">${itemCell(r.ty, r.name, r.source ? ` <span class="muted small">(${esc(r.source)})</span>` : '')}</td><td class="muted">${groupCell(r.ty)}</td><td>${tierChip(r.tier)}</td>
       <td class="num">${price(r.div, r.ex)}</td><td class="num">${r.listings != null ? `${r.listings} listed` : r.volume != null ? r.volume.toFixed(1) : '—'}</td>
       <td><select data-name="${esc(r.name)}" class="pinSel"><option value="">—</option>${LADDER.map((t) => `<option value="${t}" ${r.pinned === t ? 'selected' : ''}>${t.toUpperCase()}</option>`).join('')}</select></td></tr>`).join('') + '</tbody>';
+  hydrateArt($('itemTable'));
   $('itemTable').querySelectorAll('.pinSel').forEach((sel) => sel.addEventListener('change', async () => {
     const name = sel.dataset.name;
     if (sel.value) await invoke('set_pin', { name, tier: sel.value });
@@ -358,6 +415,8 @@ function renderHistory() {
   $('historyList').innerHTML = state.history.map((h) => `<details class="hist"><summary>
       <span class="badge ${h.ok ? 'ok' : 'fail'}">${h.ok ? 'OK' : 'FAILED'}</span>${esc(when(h.at))} · ${h.ok ? `${esc(h.league)} · ${h.moves.length} changes` : esc(h.error)}</summary>
       ${(h.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('')}${h.ok ? movesTable(h.moves) : ''}</details>`).join('');
+  // Art loads when a sync's details are opened.
+  $('historyList').querySelectorAll('details').forEach((d) => d.addEventListener('toggle', () => { if (d.open) hydrateArt(d); }));
 }
 
 // ---------- actions ----------

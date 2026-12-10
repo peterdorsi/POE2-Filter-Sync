@@ -116,3 +116,10 @@ tr:hover td { background: var(--panel-2); }
 
 .toast { position: fixed; right: 18px; bottom: 18px; background: var(--text); color: var(--bg); padding: 10px 14px; border-radius: 8px; max-width: 420px; box-shadow: 0 4px 16px rgba(0,0,0,.25); font-weight: 550; }
 .empty { color: var(--muted); padding: 14px 0; text-align: center; }
+
+/* item art and group icons */
+.item { display: inline-flex; align-items: center; gap: 10px; }
+.icon { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 7px; background: var(--accent-soft); color: var(--accent); }
+.icon.art { background: none; }
+.icon img { width: 28px; height: 28px; object-fit: contain; }
+.grp { display: inline-flex; align-items: center; gap: 6px; }

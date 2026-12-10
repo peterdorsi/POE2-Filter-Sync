@@ -5,7 +5,7 @@ tiered by live **poe.ninja** prices, every few hours, without FilterBlade's paid
 You keep customising colours, sounds and rules on FilterBlade. This app only moves items between
 NeverSink's price tiers.
 
-![PoE2 Filter Sync: the Overview tab after a sync, listing tier changes with their poe.ninja prices](docs/screenshot.png)
+![PoE2 Filter Sync: the Overview tab after a sync, listing tier changes with item art, groups and poe.ninja prices](docs/screenshot.png)
 
 > Not affiliated with or endorsed by Grinding Gear Games, NeverSink, FilterBlade or poe.ninja.
 

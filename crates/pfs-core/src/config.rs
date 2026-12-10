@@ -41,6 +41,7 @@ impl Paths {
     pub fn advice_dir(&self) -> PathBuf { self.root.join("advice") }
     /// poe.ninja responses with their ETags, for conditional requests.
     pub fn cache_dir(&self) -> PathBuf { self.root.join("cache").join("ninja") }
+    pub fn art_dir(&self) -> PathBuf { self.root.join("cache").join("art") }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

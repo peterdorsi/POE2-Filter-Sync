@@ -38,6 +38,9 @@ pub struct Price {
     /// Stash-priced items: the unique that set this base type's price.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// Item art URL from poe.ninja (for uniques, the art of `source`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -315,7 +318,7 @@ mod tests {
     }
 
     fn price(div: f64) -> Price {
-        Price { div, volume: 10.0, category: "Currency".into(), listings: None, source: None }
+        Price { div, volume: 10.0, category: "Currency".into(), listings: None, source: None, icon: None }
     }
 
     fn run(prices: &[(&str, f64)], pins: &[(&str, &str)], prev: &BTreeMap<String, ItemState>, p: &TierParams) -> Assignment {
@@ -362,7 +365,7 @@ mod tests {
         // low volume keeps tier
         let d = doc();
         let mut prices = HashMap::new();
-        prices.insert("Regal Orb".to_string(), Price { div: 5.0, volume: 0.1, category: "Currency".into(), listings: None, source: None });
+        prices.insert("Regal Orb".to_string(), Price { div: 5.0, volume: 0.1, category: "Currency".into(), listings: None, source: None, icon: None });
         let managed = vec!["currency".to_string()];
         let empty = BTreeMap::new();
         let groups = BTreeMap::new();
@@ -405,7 +408,7 @@ mod tests {
             [("s", 5.0), ("a", 1.0), ("b", 0.1), ("c", 0.0)].iter().map(|(k, v)| (k.to_string(), *v)).collect();
         let mut p = params();
         p.thresholds = [("uniques".to_string(), thr)].into();
-        let up = |div: f64, n: u32| Price { div, volume: 0.0, category: "UniqueWeapons".into(), listings: Some(n), source: None };
+        let up = |div: f64, n: u32| Price { div, volume: 0.0, category: "UniqueWeapons".into(), listings: Some(n), source: None, icon: None };
         let uniq: HashMap<String, Price> = [
             ("Rusty Sword".to_string(), up(40.0, 30)), // hideable -> t1 (capped to 2 steps: t2)
             ("Plain Vest".to_string(), up(2.0, 2)),    // too few listings: stays

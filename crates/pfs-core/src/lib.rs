@@ -1,5 +1,6 @@
 //! poe2-filter-sync core: keeps NeverSink's PoE2 loot filter tiered by live poe.ninja prices.
 
+pub mod art;
 pub mod base;
 pub mod config;
 pub mod history;

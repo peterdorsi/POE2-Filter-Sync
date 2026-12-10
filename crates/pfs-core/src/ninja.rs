@@ -41,6 +41,9 @@ struct Core {
 struct ItemRef {
     id: String,
     name: String,
+    /// Art path, e.g. `/gen/image/.../CurrencyRerollRare.png`.
+    #[serde(default)]
+    image: Option<String>,
 }
 
 /// A line of the stash item overview (uniques).
@@ -54,6 +57,8 @@ struct StashLine {
     listing_count: u32,
     #[serde(default)]
     corrupted: bool,
+    #[serde(default, alias = "image")]
+    icon: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -87,6 +92,14 @@ pub struct PriceSnapshot {
     /// Raw JSON per category, for snapshots / the advisor.
     #[serde(skip)]
     pub raw: BTreeMap<String, String>,
+}
+
+/// Host that serves PoE item art; the only one art is ever downloaded from.
+pub const ART_HOST: &str = "https://web.poecdn.com";
+
+/// Full URL for a poe.ninja image path (they are relative to the PoE CDN).
+fn art_url(p: &str) -> String {
+    if p.starts_with("http") { p.to_string() } else { format!("{ART_HOST}{p}") }
 }
 
 pub fn client() -> Result<reqwest::Client> {
@@ -193,6 +206,12 @@ pub async fn fetch_prices(c: &reqwest::Client, league: &str, plan: &FetchPlan<'_
         }
         let names: HashMap<&str, &str> =
             ov.items.iter().chain(ov.core.items.iter()).map(|i| (i.id.as_str(), i.name.as_str())).collect();
+        let images: HashMap<&str, &str> = ov
+            .items
+            .iter()
+            .chain(ov.core.items.iter())
+            .filter_map(|i| Some((i.id.as_str(), i.image.as_deref()?)))
+            .collect();
         for l in &ov.lines {
             let Some(v) = l.primary_value else { continue };
             let name = names.get(l.id.as_str()).copied().unwrap_or(l.id.as_str()).to_string();
@@ -204,6 +223,7 @@ pub async fn fetch_prices(c: &reqwest::Client, league: &str, plan: &FetchPlan<'_
                     category: ty.clone(),
                     listings: None,
                     source: None,
+                    icon: images.get(l.id.as_str()).map(|p| art_url(p)),
                 },
             );
         }
@@ -238,6 +258,7 @@ pub async fn fetch_prices(c: &reqwest::Client, league: &str, plan: &FetchPlan<'_
                     category: ty.clone(),
                     listings: Some(l.listing_count),
                     source: Some(l.name.clone()),
+                    icon: l.icon.as_deref().map(art_url),
                 };
                 let ok = |p: &Price| p.listings.unwrap_or(0) >= plan.min_listings;
                 match bases.get(base) {

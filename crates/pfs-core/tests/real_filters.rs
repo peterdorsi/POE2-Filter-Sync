@@ -62,16 +62,16 @@ fn managed_types_exist_and_retier_validates() {
         // Price every currency item at 10x the S threshold -> big upward moves (step-capped).
         let mut prices = HashMap::new();
         for name in members["currency"].keys() {
-            prices.insert(name.clone(), Price { div: 5.0, volume: 100.0, category: "Currency".into(), listings: None, source: None });
+            prices.insert(name.clone(), Price { div: 5.0, volume: 100.0, category: "Currency".into(), listings: None, source: None, icon: None });
         }
         // one cheap currency item, so stacks of it reach higher tiers
         let cheap = members["currency"].keys().next().unwrap().clone();
-        prices.insert(cheap.clone(), Price { div: 0.03, volume: 100.0, category: "Currency".into(), listings: None, source: None });
+        prices.insert(cheap.clone(), Price { div: 0.03, volume: 100.0, category: "Currency".into(), listings: None, source: None, icon: None });
         // and a brand-new essence to adopt
-        prices.insert("Essence of Testing".into(), Price { div: 0.3, volume: 50.0, category: "Essences".into(), listings: None, source: None });
+        prices.insert("Essence of Testing".into(), Price { div: 0.3, volume: 50.0, category: "Essences".into(), listings: None, source: None, icon: None });
         // Uniques: every hideable base is suddenly worth 50 div; plus a base NeverSink doesn't know.
         let mut uniq = HashMap::new();
-        let unique = |div: f64| Price { div, volume: 0.0, category: "UniqueArmours".into(), listings: Some(20), source: Some("Test".into()) };
+        let unique = |div: f64| Price { div, volume: 0.0, category: "UniqueArmours".into(), listings: Some(20), source: Some("Test".into()), icon: None };
         let hideable: Vec<String> = members["uniques"].iter().filter(|(_, t)| *t == "hideable").map(|(n, _)| n.clone()).collect();
         assert!(!hideable.is_empty());
         for n in &hideable {
