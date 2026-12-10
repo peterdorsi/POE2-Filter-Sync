@@ -77,6 +77,12 @@
           <label class="check"><input type="checkbox" id="sComments"> Add price comments to the filter</label>
           <label class="check"><input type="checkbox" id="sStacks"> Show stacks of cheaper currency in the tier the whole stack is worth</label>
         </div>
+        <div class="grid2">
+          <label>Reload key
+            <input type="text" id="sReloadKey" placeholder="Off">
+            <span class="hint">While PoE2 is in front, this key types /reloaditemfilter in chat to load the new filter. One press sends one command. Examples: F9, Ctrl+Shift+R. Leave empty to turn it off.</span>
+          </label>
+        </div>
 
         <h2>Notifications</h2>
         <div class="checks">
@@ -87,7 +93,7 @@
         </div>
 
         <h2>Files</h2>
-        <p class="muted small">Filters are written as <code id="ovPrefix">PFS_*</code> next to your other filters. PoE2 does not reload filters by itself: pick the filter again in Options → Game after a sync.</p>
+        <p class="muted small">Filters are written as <code id="ovPrefix">PFS_*</code> next to your other filters. PoE2 does not reload filters by itself: after a sync, type <code>/reloaditemfilter</code> in chat or press your reload key.</p>
         <div class="grid2">
           <label>Filter folder
             <input type="text" id="sFilterDir" placeholder="">

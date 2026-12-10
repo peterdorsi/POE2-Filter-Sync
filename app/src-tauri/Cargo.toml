@@ -24,5 +24,10 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 base64 = "0.22"
+tauri-plugin-global-shortcut = "2"
+
+[target.'cfg(windows)'.dependencies]
+arboard = { version = "3", default-features = false }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
 anyhow.workspace = true
 chrono.workspace = true

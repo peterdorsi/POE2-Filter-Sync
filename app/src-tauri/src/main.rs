@@ -37,6 +37,8 @@ struct Status {
     notified_tag: Option<String>,
 }
 
+mod reload;
+
 struct AppState {
     paths: Paths,
     syncing: AtomicBool,
@@ -173,7 +175,7 @@ async fn run_sync(app: &AppHandle, dry_run: bool) -> Result<SyncReport, String> 
                     toast(
                         app,
                         "Filters updated",
-                        &format!("{} tier changes. Reselect the filter in PoE2 Options to reload it.", r.moves.len()),
+                        &format!("{} tier changes. Type /reloaditemfilter in PoE2's chat (or press your reload key) to load it.", r.moves.len()),
                     );
                 }
             }
@@ -314,6 +316,7 @@ fn get_state(app: AppHandle) -> Result<UiState, String> {
 
 #[tauri::command]
 fn save_config(app: AppHandle, config: Config) -> Result<(), String> {
+    reload::check_key(&config.reload_hotkey)?;
     let st = app.state::<AppState>();
     save_toml(&st.paths.config(), &config).map_err(err)?;
     let al = app.autolaunch();
@@ -597,6 +600,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
         .manage(AppState::new(paths))
@@ -632,6 +636,7 @@ fn main() {
                 show_main(&handle);
             }
             tauri::async_runtime::spawn(scheduler(handle.clone()));
+            tauri::async_runtime::spawn(reload::watch(handle.clone()));
             Ok(())
         })
         .on_window_event(|w, e| {

@@ -45,7 +45,9 @@ poe.ninja PoE2 prices ──────►├─► tiering (thresholds, hyster
   - if a price category fails to download, nothing is written.
 - Output goes to new files (`PFS_*`), so your original filters stay as they are. The last 20
   builds are kept as backups for rollback.
-- PoE2 doesn't reload filters on its own. After a sync, reselect the filter in Options → Game.
+- PoE2 doesn't reload filters on its own. After a sync, type `/reloaditemfilter` in chat, or press
+  the app's reload key (F9 by default, set in Settings). The key only works while PoE2 is the
+  window in front, and one press sends that one command.
 
 ## Install / run
 

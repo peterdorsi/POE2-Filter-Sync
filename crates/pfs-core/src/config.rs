@@ -88,6 +88,9 @@ pub struct Config {
     pub stack_tiers: bool,
     /// Stack sizes that get their own rule.
     pub stack_sizes: Vec<u32>,
+    /// Key that types /reloaditemfilter into PoE2's chat, only while the game
+    /// is the window in front (e.g. "F9", "Ctrl+Shift+R"). Empty: off.
+    pub reload_hotkey: String,
     pub keep_backups: usize,
     pub keep_snapshot_days: i64,
     /// Minimum value in divines for each tier; anything lower is tier `e`.
@@ -122,6 +125,7 @@ impl Default for Config {
             price_comments: true,
             stack_tiers: true,
             stack_sizes: vec![3, 5, 10, 20],
+            reload_hotkey: "F9".into(),
             keep_backups: 20,
             keep_snapshot_days: 14,
             thresholds,
