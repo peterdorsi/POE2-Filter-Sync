@@ -29,13 +29,14 @@ poe.ninja PoE2 prices ──────►├─► tiering (thresholds, hyster
   and `hideable` count as S, A, B and C; the default lines are 5, 1 and 0.1 div. Special unique
   tiers (boss drops, multi-unique bases, corrupted) are never touched.
 - New items that poe.ninja lists but the filter doesn't know yet are added to their group.
-- **Stacks:** a stack of cheaper currency gets the style of the tier the whole stack is worth.
-  For each item, PFS adds a `StackSize >= N` rule (N = 3, 5, 10 or 20) styled like the higher
-  tier's own rule, just above that group's tiers. This covers currency, catalysts, emotions,
-  essences, omens and xeno-tiering items with enough trade volume. Sizes above an item's
-  stack limit are skipped (omens stack to 10, some ores not at all). The limits are a fixed
-  list in `mapping/stack_limits.toml`, taken once from the game data; new items aren't capped
-  until they're added there. Turn it off in Settings (`stack_tiers`), or change the sizes with
+- **Stacks:** a stack worth tier S or A gets that tier's style. This covers the items NeverSink
+  ranks by stack size (splinters and Verisium); other currency drops one at a time. For each,
+  PFS adds a `StackSize >= N` rule (N = 3, 5, 10 or 20) ahead of NeverSink's own rules for the
+  item, e.g. 10 splinters worth 0.5 div look like an S-tier fragment. Lower tiers are left to
+  NeverSink's own stack rules, which rank big stacks by size. Sizes above the item's stack limit
+  are skipped. The limits are a fixed list in `mapping/stack_limits.toml`, taken once from the game
+  data. Which groups count, and whose looks they borrow, is `stack_styles` in
+  `mapping/categories.toml`. Turn it off in Settings (`stack_tiers`), or change the sizes with
   `stack_sizes` in `config.toml`.
 - **Safeguards:**
   - an item must clear a tier line by 15%, or stay past it for 2 syncs, before it moves;

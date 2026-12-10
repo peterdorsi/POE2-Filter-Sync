@@ -179,7 +179,7 @@ async fn sync_inner(paths: &Paths, opts: &SyncOptions) -> Result<SyncReport> {
                     .to_string(),
             ],
             stacks: cfg.stack_tiers.then(|| StackOptions {
-                types: &cats.stack_types,
+                styles: &cats.stack_styles,
                 sizes: &cfg.stack_sizes,
                 thresholds: &params.thresholds,
                 min_volume: cfg.min_volume,

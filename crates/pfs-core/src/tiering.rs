@@ -162,6 +162,17 @@ pub struct TierInput<'a> {
     pub params: &'a TierParams,
 }
 
+/// Whether a name from poe.ninja can go into a `BaseType ==` list as it is.
+/// PoE2 rejects the whole filter over one bad value, so a name that is empty,
+/// padded, has a quote or control character, or is implausibly long is not adopted.
+pub fn filter_safe_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 80
+        && name.trim() == name
+        && !name.contains("  ")
+        && !name.chars().any(|c| c == '"' || c.is_control())
+}
+
 pub fn assign(input: &TierInput) -> Assignment {
     let p = input.params;
     let (ladders, mut members) = ladder_membership(input.reference, input.managed);
@@ -172,7 +183,7 @@ pub fn assign(input: &TierInput) -> Assignment {
     let general = input.prices.iter().filter_map(|(n, pr)| input.adopt.get(&pr.category).map(|ty| (ty, n, pr)));
     let grouped = input.group_prices.iter().flat_map(|(ty, m)| m.iter().map(move |(n, pr)| (ty, n, pr)));
     for (ty, name, price) in general.chain(grouped) {
-        if known.contains(name) || !ladders.contains_key(ty) || !liquid(price, p) {
+        if known.contains(name) || !ladders.contains_key(ty) || !liquid(price, p) || !filter_safe_name(name) {
             continue;
         }
         members.entry(ty.clone()).or_default().insert(name.clone(), String::new());
@@ -432,4 +443,14 @@ mod tests {
         assert_eq!(t["Gold Ring"], "t1");
         assert_eq!(t["Iron Ring"], "t1");
     }
+
+    #[test]
+    fn only_filter_safe_names_are_adopted() {
+        assert!(filter_safe_name("Omen of the Liege"));
+        assert!(filter_safe_name("Atalui's Bloodletting"));
+        for bad in ["", " Padded", "Two  Spaces", "Quote\"d", "Line\nbreak", &"x".repeat(81)] {
+            assert!(!filter_safe_name(bad), "{bad:?}");
+        }
+    }
+
 }

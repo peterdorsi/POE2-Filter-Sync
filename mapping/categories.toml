@@ -25,16 +25,13 @@ managed_types = [
   "uniques",
 ]
 
-# Groups whose items stack. A stack of cheaper items gets a rule ("StackSize >= N")
-# styled like the higher tier that the whole stack is worth.
-stack_types = [
-  "currency",
-  "currency->catalysts",
-  "currency->emotions",
-  "currency->essence",
-  "currency->omen",
-  "xenotiering",
-]
+# Items that drop in stacks get stack rules ("StackSize >= N"), styled like the
+# higher tier the whole stack is worth. NeverSink marks them: its blocks for these
+# groups have a StackSize condition (splinters, Verisium). Other currency drops one
+# at a time. Each maps to the tier group whose looks its stack rules use.
+[stack_styles]
+"currency->splinter" = "fragments->generic"
+"verisium" = "xenotiering"
 
 # poe.ninja stash item overview categories, priced per base type for one tier group.
 # NeverSink tiers uniques by base type, so a base gets the price of its most valuable

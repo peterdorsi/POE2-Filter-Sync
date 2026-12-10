@@ -17,8 +17,11 @@ pub struct RenderOptions<'a> {
 }
 
 pub struct StackOptions<'a> {
-    /// Tier groups that get stack rules (stackable currency).
-    pub types: &'a [String],
+    /// NeverSink groups whose items drop in stacks (their blocks have a `StackSize`
+    /// condition) -> the tier group whose looks a stack uses when the item isn't
+    /// in a tier group of its own. Only these items get stack rules: other
+    /// currency drops one at a time.
+    pub styles: &'a BTreeMap<String, String>,
     /// Stack sizes to try, e.g. 3, 5, 10, 20.
     pub sizes: &'a [u32],
     /// Type -> tier letter -> minimum value in divines (same as for tiering).
@@ -41,39 +44,84 @@ pub struct StackRule {
 /// For each item, the smallest listed stack size whose total value reaches each higher tier.
 /// A rule is kept only when it needs a smaller stack than the rule for the tier above it,
 /// so a big stack of Divine Orbs reaches S while a smaller one reaches A.
+/// Items that drop in stacks: the names in blocks of `styles` groups that have a
+/// `StackSize` condition (switched-off blocks included) -> their NeverSink group.
+fn stack_dropping(doc: &FilterDoc, styles: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for b in doc.blocks() {
+        let Some(tag) = &b.tag else { continue };
+        if !styles.contains_key(&tag.ty) || b.is_pfs_stack() {
+            continue;
+        }
+        if !b.lines.iter().any(|l| l.trim_start_matches(['#', ' ', '\t']).starts_with("StackSize")) {
+            continue;
+        }
+        for n in b.base_types().unwrap_or_default() {
+            out.entry(n).or_insert_with(|| tag.ty.clone());
+        }
+    }
+    out
+}
+
+/// Stack rules only lift a stack into the top tiers (S and A). They come before
+/// NeverSink's own stack rules, which rank big stacks of these items by size, so a
+/// lower look would override a bigger stack's stronger NeverSink look.
+const STACK_TOP_TIERS: usize = 2;
+
 fn stack_rules(
     desired: &BTreeMap<String, BTreeMap<String, BTreeSet<String>>>,
     prices: &HashMap<String, Price>,
     so: &StackOptions,
+    stackable: &BTreeMap<String, String>,
 ) -> BTreeMap<String, Vec<StackRule>> {
     let mut sizes: Vec<u32> = so.sizes.iter().copied().filter(|n| *n >= 2).collect();
     sizes.sort();
     sizes.dedup();
+    // Tier group -> (item, ladder position it sits at now). Items outside every
+    // tier group (None) sit where one of them is worth on their style group's ladder.
+    let mut items: BTreeMap<String, Vec<(String, usize)>> = BTreeMap::new();
+    for (name, ns_ty) in stackable {
+        let member = desired.iter().find_map(|(ty, tiers)| {
+            tiers.iter().find(|(_, ns)| ns.contains(name)).and_then(|(t, _)| ladder_index(t).map(|i| (ty.clone(), i)))
+        });
+        let (group, i) = match member {
+            Some(m) => m,
+            None => match so.styles.get(ns_ty) {
+                Some(g) if desired.contains_key(g) => (g.clone(), usize::MAX),
+                _ => continue,
+            },
+        };
+        items.entry(group).or_default().push((name.clone(), i));
+    }
     let mut out = BTreeMap::new();
-    for ty in so.types {
-        let (Some(tiers), Some(thr)) = (desired.get(ty), so.thresholds.get(ty)) else { continue };
+    for (ty, list) in items {
+        let (Some(tiers), Some(thr)) = (desired.get(&ty), so.thresholds.get(&ty)) else { continue };
         // native tier name at each ladder position
         let native = |j: usize| tiers.keys().find(|t| ladder_index(t) == Some(j));
         let mut grouped: BTreeMap<(usize, std::cmp::Reverse<u32>), BTreeSet<String>> = BTreeMap::new();
-        for (tier, names) in tiers {
-            let Some(i) = ladder_index(tier) else { continue };
-            for name in names {
-                let Some(p) = prices.get(name) else { continue };
-                if p.div <= 0.0 || p.volume < so.min_volume {
+        for (name, i) in list {
+            let Some(p) = prices.get(&name) else { continue };
+            if p.div <= 0.0 || p.volume < so.min_volume {
+                continue;
+            }
+            let i = if i == usize::MAX {
+                (0..LADDER.len())
+                    .find(|&j| native(j).is_some() && thr.get(LADDER[j]).is_some_and(|m| *m > 0.0 && p.div >= *m))
+                    .unwrap_or(LADDER.len())
+            } else {
+                i
+            };
+            let cap = so.limits.get(&name).copied().unwrap_or(u32::MAX);
+            let mut best = u32::MAX;
+            for j in 0..i.min(STACK_TOP_TIERS) {
+                let (Some(_), Some(min)) = (native(j), thr.get(LADDER[j])) else { continue };
+                if *min <= 0.0 {
                     continue;
                 }
-                let cap = so.limits.get(name).copied().unwrap_or(u32::MAX);
-                let mut best = u32::MAX;
-                for j in 0..i {
-                    let (Some(_), Some(min)) = (native(j), thr.get(LADDER[j])) else { continue };
-                    if *min <= 0.0 {
-                        continue;
-                    }
-                    if let Some(&n) = sizes.iter().filter(|n| **n <= cap).find(|n| **n as f64 * p.div >= *min) {
-                        if n < best {
-                            grouped.entry((j, std::cmp::Reverse(n))).or_default().insert(name.clone());
-                            best = n;
-                        }
+                if let Some(&n) = sizes.iter().filter(|n| **n <= cap).find(|n| **n as f64 * p.div >= *min) {
+                    if n < best {
+                        grouped.entry((j, std::cmp::Reverse(n))).or_default().insert(name.clone());
+                        best = n;
                     }
                 }
             }
@@ -88,7 +136,7 @@ fn stack_rules(
             })
             .collect();
         if !rules.is_empty() {
-            out.insert(ty.clone(), rules);
+            out.insert(ty, rules);
         }
     }
     out
@@ -172,9 +220,23 @@ pub fn apply(base: &FilterDoc, a: &Assignment, opts: &RenderOptions) -> FilterDo
     }
 
     let mut stacks = match &opts.stacks {
-        Some(so) => stack_rules(&desired, opts.prices, so),
+        Some(so) => stack_rules(&desired, opts.prices, so, &stack_dropping(&doc, so.styles)),
         None => BTreeMap::new(),
     };
+    // Each group's stack rules go before whichever comes first: the group's first
+    // ladder block, or any block naming one of their items (NeverSink's own stack
+    // blocks for splinters sit elsewhere, and the first matching block wins).
+    let mut anchors: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    for (ty, rules) in &stacks {
+        let names: BTreeSet<&String> = rules.iter().flat_map(|r| r.names.iter()).collect();
+        let at = doc.blocks().position(|b| {
+            let ladder = b.tag.as_ref().is_some_and(|t| &t.ty == ty && ladder_index(&t.tier).is_some());
+            ladder || (!b.is_commented() && b.base_types().unwrap_or_default().iter().any(|n| names.contains(n)))
+        });
+        if let Some(at) = at {
+            anchors.entry(at).or_default().push(ty.clone());
+        }
+    }
     // Style templates: the first block of each ladder tier.
     let mut templates: BTreeMap<(String, String), Block> = BTreeMap::new();
     for b in doc.blocks() {
@@ -186,12 +248,14 @@ pub fn apply(base: &FilterDoc, a: &Assignment, opts: &RenderOptions) -> FilterDo
     }
 
     let mut new_segments = Vec::with_capacity(doc.segments.len() + 64);
+    let mut block_no = 0usize;
     for seg in doc.segments.drain(..) {
         match seg {
             Segment::Block(mut b) => {
-                // Stack rules go right before the group's first ladder block.
-                if let Some(tag) = b.tag.clone().filter(|t| ladder_index(&t.tier).is_some()) {
-                    if let Some(rules) = stacks.remove(&tag.ty) {
+                let here = anchors.remove(&block_no).unwrap_or_default();
+                block_no += 1;
+                for ty in here {
+                    if let Some(rules) = stacks.remove(&ty) {
                         for r in &rules {
                             let Some(t) = templates.get(&(r.ty.clone(), r.tier.clone())) else { continue };
                             if let Some(sb) = stack_block(t, r) {
@@ -332,48 +396,51 @@ mod tests {
     #[test]
     fn stacks_of_cheap_items_get_higher_tier_rules() {
         let base = FilterDoc::parse(concat!(
-            "Show # $type->currency $tier->s
-	Class == \"Stackable Currency\"
-	BaseType == \"Big Orb\"
+            // NeverSink's own splinter stack block comes first in the file.
+            "Show # $type->currency->splinter $tier->t1
+	StackSize >= 20
+	BaseType == \"Cheap Splinter\" \"Thin Splinter\"
+	SetFontSize 40
+
+",
+            "Show # $type->fragments->generic $tier->s
+	BaseType == \"Big Frag\"
 	SetFontSize 45
 
 ",
-            "Show # $type->currency $tier->a
-	Class == \"Stackable Currency\"
-	BaseType == \"Mid Orb\"
+            "Show # $type->fragments->generic $tier->a
+	BaseType == \"Mid Frag\"
 	SetFontSize 42
 
 ",
-            "Show # $type->currency $tier->c
-	Class == \"Stackable Currency\"
-	BaseType == \"Small Orb\" \"Thin Orb\"
+            "Show # $type->fragments->generic $tier->c
+	BaseType == \"Small Frag\"
 	SetFontSize 35
 ",
         ));
         let mut a = Assignment::default();
         a.tiers.insert(
-            "currency".into(),
-            [("Big Orb", "s"), ("Mid Orb", "a"), ("Small Orb", "c"), ("Thin Orb", "c")]
-                .iter()
-                .map(|(n, t)| (n.to_string(), t.to_string()))
-                .collect(),
+            "fragments->generic".into(),
+            [("Big Frag", "s"), ("Mid Frag", "a"), ("Small Frag", "c")].iter().map(|(n, t)| (n.to_string(), t.to_string())).collect(),
         );
-        let p = |div: f64, volume: f64| Price { div, volume, category: "Currency".into(), listings: None, source: None, icon: None };
+        let p = |div: f64, volume: f64| Price { div, volume, category: "Fragments".into(), listings: None, source: None, icon: None };
         let prices: HashMap<String, Price> = [
-            ("Big Orb".to_string(), p(2.0, 50.0)),
-            ("Mid Orb".to_string(), p(0.2, 50.0)),
-            ("Small Orb".to_string(), p(0.03, 50.0)),
-            ("Thin Orb".to_string(), p(0.03, 0.1)), // too little volume: no stack rules
+            ("Big Frag".to_string(), p(2.0, 50.0)),
+            ("Mid Frag".to_string(), p(0.2, 50.0)),
+            ("Small Frag".to_string(), p(0.03, 50.0)), // drops one at a time: no stack rules
+            ("Cheap Splinter".to_string(), p(0.03, 50.0)),
+            ("Thin Splinter".to_string(), p(0.03, 0.1)), // too little volume: no stack rules
         ]
         .into();
-        // Small Orb only stacks to 10, so its 20+ rule for S is impossible and dropped.
-        let limits: BTreeMap<String, u32> = [("Small Orb".to_string(), 10), ("Mid Orb".to_string(), 1)].into();
+        // Cheap Splinter only stacks to 10 here, so its 20+ rule for S is impossible and dropped.
+        let limits: BTreeMap<String, u32> = [("Cheap Splinter".to_string(), 10)].into();
         let thr: BTreeMap<String, BTreeMap<String, f64>> = [(
-            "currency".to_string(),
+            "fragments->generic".to_string(),
             [("s", 0.5), ("a", 0.1), ("b", 0.02), ("c", 0.005)].iter().map(|(k, v)| (k.to_string(), *v)).collect(),
         )]
         .into();
-        let types = vec!["currency".to_string()];
+        let styles: BTreeMap<String, String> = [("currency->splinter".to_string(), "fragments->generic".to_string())].into();
+        let types = vec!["fragments->generic".to_string()];
         let groups = BTreeMap::new();
         let opts = RenderOptions {
             prices: &prices,
@@ -381,7 +448,7 @@ mod tests {
             ex_per_div: 0.0,
             price_comments: false,
             stamp: vec![],
-            stacks: Some(StackOptions { types: &types, sizes: &[3, 5, 10, 20], thresholds: &thr, min_volume: 1.0, limits: &limits }),
+            stacks: Some(StackOptions { styles: &styles, sizes: &[3, 5, 10, 20], thresholds: &thr, min_volume: 1.0, limits: &limits }),
         };
         let out = apply(&base, &a, &opts);
         validate(&base, &out, &types).unwrap();
@@ -390,13 +457,12 @@ mod tests {
             .filter(|b| b.is_pfs_stack())
             .map(|b| (b.lines[..2].join("|"), b.base_types().unwrap()))
             .collect();
-        // Small Orb: 20 x 0.03 = 0.6 would reach S, but it stacks to 10; 5 x 0.03 = 0.15 reaches A.
-        // Mid Orb (3 x 0.2 = 0.6 would reach S) doesn't stack at all.
-        assert_eq!(rules, vec![("Show # pfs-stack currency/a 5+|	StackSize >= 5".to_string(), vec!["Small Orb".to_string()])]);
-        // Stack rules come first and copy the target tier's style.
+        // 5 x 0.03 = 0.15 reaches A. Small Frag gets nothing: it doesn't drop in stacks.
+        assert_eq!(rules, vec![("Show # pfs-stack fragments->generic/a 5+|\tStackSize >= 5".to_string(), vec!["Cheap Splinter".to_string()])]);
+        // The rule comes before NeverSink's splinter block (first match wins) and copies tier A's style.
         let first = out.blocks().next().unwrap();
         assert!(first.is_pfs_stack());
-        assert!(first.lines.iter().any(|l| l == "	SetFontSize 42"));
+        assert!(first.lines.iter().any(|l| l == "\tSetFontSize 42"));
         // Re-rendering from our own output drops the old stack rules first.
         let again = apply(&FilterDoc::parse(&out.render()), &a, &opts);
         assert_eq!(again.render(), out.render());

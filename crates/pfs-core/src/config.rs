@@ -196,15 +196,16 @@ pub struct Categories {
     pub stash: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     pub adopt: BTreeMap<String, String>,
-    /// Tier groups whose items stack, and so get stack rules.
-    #[serde(default = "default_stack_types")]
-    pub stack_types: Vec<String>,
+    /// NeverSink groups whose items drop in stacks -> the tier group whose looks
+    /// their stack rules use. Only these items get stack rules.
+    #[serde(default = "default_stack_styles")]
+    pub stack_styles: BTreeMap<String, String>,
 }
 
-fn default_stack_types() -> Vec<String> {
-    ["currency", "currency->catalysts", "currency->emotions", "currency->essence", "currency->omen", "xenotiering"]
+fn default_stack_styles() -> BTreeMap<String, String> {
+    [("currency->splinter", "fragments->generic"), ("verisium", "xenotiering")]
         .iter()
-        .map(|s| s.to_string())
+        .map(|(a, b)| (a.to_string(), b.to_string()))
         .collect()
 }
 
