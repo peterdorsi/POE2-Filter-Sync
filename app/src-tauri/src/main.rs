@@ -516,6 +516,17 @@ async fn upstream_update(app: AppHandle) -> Result<UpstreamLock, String> {
 #[tauri::command]
 fn open_path(app: AppHandle, which: String) -> Result<(), String> {
     let st = app.state::<AppState>();
+    if which == "custom" {
+        let cfg = st.config();
+        let p = install::ensure_custom_rules(&cfg.filter_dir().map_err(err)?, &cfg.output_prefix).map_err(err)?;
+        let p = p.display().to_string();
+        // .filter files often have no program set to open them; Notepad always works.
+        return app
+            .opener()
+            .open_path(p.clone(), None::<&str>)
+            .or_else(|_| app.opener().open_path(p, Some("notepad.exe")))
+            .map_err(err);
+    }
     let p = match which.as_str() {
         "filters" => st.config().filter_dir().map_err(err)?,
         "changelog" => st.paths.changelog(),

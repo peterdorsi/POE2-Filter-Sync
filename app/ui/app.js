@@ -205,6 +205,8 @@ function renderSettings() {
   $('sComments').checked = c.price_comments;
   $('sStacks').checked = c.stack_tiers;
   $('sReloadKey').value = c.reload_hotkey || '';
+  $('sCustom').checked = c.custom_rules;
+  $('sCustomName').textContent = `${c.output_prefix}_custom.filter`;
   $('tHigh').checked = c.toasts.high_tier;
   $('tUpdated').checked = c.toasts.updated;
   $('tFailure').checked = c.toasts.failure;
@@ -253,6 +255,7 @@ $('settingsForm').addEventListener('submit', async (ev) => {
   c.price_comments = $('sComments').checked;
   c.stack_tiers = $('sStacks').checked;
   c.reload_hotkey = $('sReloadKey').value.trim();
+  c.custom_rules = $('sCustom').checked;
   c.toasts = { high_tier: $('tHigh').checked, updated: $('tUpdated').checked, failure: $('tFailure').checked, upstream: $('tUpstream').checked };
   c.filter_dir = $('sFilterDir').value.trim();
   c.output_prefix = $('sPrefix').value.trim() || 'PFS';
@@ -448,6 +451,7 @@ $('ovPaused').addEventListener('change', async () => {
   await load();
 });
 
+$('btnCustom').addEventListener('click', () => invoke('open_path', { which: 'custom' }).catch((e) => notify(String(e))));
 $('btnFolder').addEventListener('click', () => invoke('open_path', { which: 'filters' }).catch((e) => notify(String(e))));
 $('btnData').addEventListener('click', () => invoke('open_path', { which: 'data' }).catch((e) => notify(String(e))));
 $('btnChangelog').addEventListener('click', () => invoke('open_path', { which: 'changelog' }).catch((e) => notify(String(e))));

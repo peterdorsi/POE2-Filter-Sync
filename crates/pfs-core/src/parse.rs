@@ -21,6 +21,8 @@ static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""([^"]*)""#).unw
 pub const PFS_MARK: &str = "# pfs";
 /// Header marker of stack rules this tool adds (`Show # pfs-stack ...`).
 pub const PFS_STACK: &str = "# pfs-stack";
+/// Marks the line before PFS's `Import` of the player's own rules; both go together.
+pub const PFS_IMPORT: &str = "# pfs-import";
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Tag {
@@ -227,15 +229,19 @@ impl FilterDoc {
 
     /// Remove lines previously added by this tool.
     pub fn strip_pfs_lines(&mut self) {
-        // Stack rules are followed by one blank line, which goes with them.
+        // Stack rules are followed by one blank line, which goes with them;
+        // the import marker is followed by its Import line.
         let mut after_stack = false;
+        let mut after_import = false;
         self.segments.retain(|s| {
             let keep = match s {
                 Segment::Line(l) if after_stack && l.is_empty() => false,
+                Segment::Line(l) if after_import && l.starts_with("Import ") => false,
                 Segment::Line(l) => !l.starts_with(PFS_MARK),
                 Segment::Block(b) => !b.is_pfs_stack(),
             };
             after_stack = matches!(s, Segment::Block(b) if b.is_pfs_stack());
+            after_import = matches!(s, Segment::Line(l) if l.starts_with(PFS_IMPORT));
             keep
         });
     }

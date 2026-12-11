@@ -44,6 +44,11 @@ poe.ninja PoE2 prices ──────►├─► tiering (thresholds, hyster
   - an item NeverSink rates S or A never drops below C;
   - for 48 h after a league change, items only move up;
   - if a price category fails to download, nothing is written.
+- **Your own rules:** every generated filter imports `PFS_custom.filter` from the filter folder
+  ahead of all its other rules (`Import "PFS_custom.filter" Optional`), so rules you put there
+  win over NeverSink's and the price tiers, and survive every sync. PFS creates it with a few
+  commented examples and never changes it afterwards; Settings → Open my rules opens it.
+  Turn it off in Settings (`custom_rules`).
 - Output goes to new files (`PFS_*`), so your original filters stay as they are. The last 20
   builds are kept as backups for rollback.
 - PoE2 doesn't reload filters on its own. After a sync, type `/reloaditemfilter` in chat, or press

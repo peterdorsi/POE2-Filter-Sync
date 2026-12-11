@@ -91,6 +91,9 @@ pub struct Config {
     /// Key that types /reloaditemfilter into PoE2's chat, only while the game
     /// is the window in front (e.g. "F9", "Ctrl+Shift+R"). Empty: off.
     pub reload_hotkey: String,
+    /// Import the player's own rules (`<prefix>_custom.filter` in the filter
+    /// folder) ahead of every rule in the generated filters.
+    pub custom_rules: bool,
     pub keep_backups: usize,
     pub keep_snapshot_days: i64,
     /// Minimum value in divines for each tier; anything lower is tier `e`.
@@ -126,6 +129,7 @@ impl Default for Config {
             stack_tiers: true,
             stack_sizes: vec![3, 5, 10, 20],
             reload_hotkey: "F9".into(),
+            custom_rules: true,
             keep_backups: 20,
             keep_snapshot_days: 14,
             thresholds,

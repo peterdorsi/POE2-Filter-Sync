@@ -1,6 +1,6 @@
 //! Apply a tier assignment to a base filter, annotate and validate it.
 
-use crate::parse::{Block, FilterDoc, Segment, PFS_MARK, PFS_STACK};
+use crate::parse::{Block, FilterDoc, Segment, PFS_IMPORT, PFS_MARK, PFS_STACK};
 use crate::tiering::{ladder_index, Assignment, Price, LADDER};
 use anyhow::{bail, Result};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -14,6 +14,13 @@ pub struct RenderOptions<'a> {
     pub stamp: Vec<String>,
     /// Add stack rules (`StackSize >= N`) that show stacks of cheaper items in a higher tier.
     pub stacks: Option<StackOptions<'a>>,
+    /// The player's own rules file (in the filter folder), imported ahead of every rule.
+    pub import: Option<String>,
+}
+
+/// The line that imports the player's own rules; `Optional` skips a missing file.
+pub fn import_line(file: &str) -> String {
+    format!("Import \"{file}\" Optional")
 }
 
 pub struct StackOptions<'a> {
@@ -297,12 +304,36 @@ pub fn apply(base: &FilterDoc, a: &Assignment, opts: &RenderOptions) -> FilterDo
         }
     }
     doc.segments = new_segments;
-    if !opts.stamp.is_empty() {
-        let mut head: Vec<Segment> = opts.stamp.iter().map(|l| Segment::Line(format!("{PFS_MARK} {l}"))).collect();
+    let mut head: Vec<Segment> = opts.stamp.iter().map(|l| Segment::Line(format!("{PFS_MARK} {l}"))).collect();
+    if let Some(f) = &opts.import {
+        head.push(Segment::Line(format!("{PFS_IMPORT} your own rules, ahead of everything else: edit {f} in this folder")));
+        head.push(Segment::Line(import_line(f)));
+    }
+    if !head.is_empty() {
         head.append(&mut doc.segments);
         doc.segments = head;
     }
     doc
+}
+
+/// The player's rules must be imported exactly once, ahead of every rule
+/// (the first matching block wins), and nowhere else.
+pub fn check_import(out: &FilterDoc, file: Option<&str>) -> Result<()> {
+    let imports: Vec<usize> = out
+        .segments
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| matches!(s, Segment::Line(l) if l.starts_with("Import ")))
+        .map(|(i, _)| i)
+        .collect();
+    let Some(file) = file else { return Ok(()) };
+    let want = import_line(file);
+    let first_block = out.segments.iter().position(|s| matches!(s, Segment::Block(_))).unwrap_or(usize::MAX);
+    let ours: Vec<usize> = imports.iter().copied().filter(|&i| matches!(&out.segments[i], Segment::Line(l) if *l == want)).collect();
+    if ours.len() != 1 || ours[0] > first_block {
+        bail!("the import of {file} must appear once, before the first rule");
+    }
+    Ok(())
 }
 
 /// Sanity checks before a generated filter may replace a live one.
@@ -385,7 +416,7 @@ mod tests {
         );
         let prices = HashMap::new();
         let groups = BTreeMap::new();
-        let out = apply(&base, &a, &RenderOptions { prices: &prices, group_prices: &groups, ex_per_div: 0.0, price_comments: false, stamp: vec![], stacks: None });
+        let out = apply(&base, &a, &RenderOptions { prices: &prices, group_prices: &groups, ex_per_div: 0.0, price_comments: false, stamp: vec![], stacks: None, import: None });
         let tiers: Vec<(String, Vec<String>)> =
             out.blocks().map(|b| (b.tag.clone().unwrap().tier, b.base_types().unwrap())).collect();
         assert_eq!(tiers[0], ("a".into(), vec!["Orb B".to_string()]));
@@ -449,9 +480,13 @@ mod tests {
             price_comments: false,
             stamp: vec![],
             stacks: Some(StackOptions { styles: &styles, sizes: &[3, 5, 10, 20], thresholds: &thr, min_volume: 1.0, limits: &limits }),
+            import: Some("PFS_custom.filter".into()),
         };
         let out = apply(&base, &a, &opts);
         validate(&base, &out, &types).unwrap();
+        check_import(&out, Some("PFS_custom.filter")).unwrap();
+        assert!(check_import(&out, Some("Other.filter")).is_err());
+        assert!(out.render().starts_with("# pfs-import your own rules"));
         let rules: Vec<(String, Vec<String>)> = out
             .blocks()
             .filter(|b| b.is_pfs_stack())
@@ -459,7 +494,8 @@ mod tests {
             .collect();
         // 5 x 0.03 = 0.15 reaches A. Small Frag gets nothing: it doesn't drop in stacks.
         assert_eq!(rules, vec![("Show # pfs-stack fragments->generic/a 5+|\tStackSize >= 5".to_string(), vec!["Cheap Splinter".to_string()])]);
-        // The rule comes before NeverSink's splinter block (first match wins) and copies tier A's style.
+        // The rule comes right after the import, before NeverSink's splinter block
+        // (first match wins), and copies tier A's style.
         let first = out.blocks().next().unwrap();
         assert!(first.is_pfs_stack());
         assert!(first.lines.iter().any(|l| l == "\tSetFontSize 42"));

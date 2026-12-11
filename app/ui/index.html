@@ -92,6 +92,11 @@
           <label class="check"><input type="checkbox" id="tUpstream"> New NeverSink releases</label>
         </div>
 
+        <h2>Your own rules</h2>
+        <label class="check"><input type="checkbox" id="sCustom"> Include my own rules from <code id="sCustomName">PFS_custom.filter</code></label>
+        <p class="muted small">Every PFS filter imports this file ahead of all its other rules, so your rules win over NeverSink's and the price tiers. Syncs never change it. After editing, type <code>/reloaditemfilter</code> in chat or press your reload key.</p>
+        <div class="row gap"><button type="button" id="btnCustom" class="ghost small">Open my rules</button></div>
+
         <h2>Files</h2>
         <p class="muted small">Filters are written as <code id="ovPrefix">PFS_*</code> next to your other filters. PoE2 does not reload filters by itself: after a sync, type <code>/reloaditemfilter</code> in chat or press your reload key.</p>
         <div class="grid2">

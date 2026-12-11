@@ -118,9 +118,13 @@ fn managed_types_exist_and_retier_validates() {
                 thresholds: &params.thresholds,
                 min_volume: 1.0,
                 limits: &BTreeMap::new(),
-            }) },
+            }), import: Some("PFS_custom.filter".into()) },
         );
         validate(&doc, &out, &c.managed_types).unwrap();
+        pfs_core::render::check_import(&out, Some("PFS_custom.filter")).unwrap();
+        // Rendering our own output again keeps a single import.
+        let again = apply(&FilterDoc::parse(&out.render()), &a, &RenderOptions { prices: &prices, group_prices: &groups, ex_per_div: 300.0, price_comments: true, stamp: vec!["test".into()], stacks: None, import: Some("PFS_custom.filter".into()) });
+        pfs_core::render::check_import(&again, Some("PFS_custom.filter")).unwrap();
         let stack_blocks: Vec<_> = out.blocks().filter(|b| b.is_pfs_stack()).collect();
         assert!(
             stack_blocks.iter().any(|b| b.base_types().unwrap().contains(&cheap)),

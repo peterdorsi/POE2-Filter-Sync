@@ -4,6 +4,43 @@ use crate::config::{write_atomic, Paths, STRICTNESS_NAMES};
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 
+/// File name of the player's own rules, imported by every generated filter.
+pub fn custom_rules_name(prefix: &str) -> String {
+    format!("{prefix}_custom.filter")
+}
+
+/// What a new custom rules file starts with: comments only, so it changes nothing.
+pub const CUSTOM_STARTER: &str = "\
+# Your own PoE2 filter rules. Every PoE2 Filter Sync filter imports this file
+# ahead of all of its other rules, so a rule here wins over NeverSink's and
+# the price tiers. Syncs never change this file.
+# After editing, type /reloaditemfilter in chat (or press the app's reload key).
+#
+# Lines starting with # are ignored. Remove the # from a rule's lines to use it.
+#
+# Always show a base, big and loud:
+#Show
+#\tBaseType == \"Stellar Amulet\"
+#\tSetFontSize 45
+#\tPlayAlertSound 1 300
+#
+# Hide something you never pick up:
+#Hide
+#\tBaseType == \"Scroll of Wisdom\"
+#
+# Syntax: https://www.pathofexile.com/item-filter/about
+";
+
+/// Creates the custom rules file if it doesn't exist yet; never overwrites it.
+pub fn ensure_custom_rules(filter_dir: &Path, prefix: &str) -> Result<PathBuf> {
+    let p = filter_dir.join(custom_rules_name(prefix));
+    if !p.exists() {
+        std::fs::create_dir_all(filter_dir)?;
+        std::fs::write(&p, CUSTOM_STARTER.replace('\n', "\r\n")).with_context(|| format!("writing {}", p.display()))?;
+    }
+    Ok(p)
+}
+
 pub fn output_name(prefix: &str, n: u8) -> String {
     format!("{prefix}_{n}_{}.filter", STRICTNESS_NAMES.get(n as usize).copied().unwrap_or("Custom"))
 }
