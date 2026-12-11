@@ -111,12 +111,25 @@ pub async fn leagues(c: &reqwest::Client) -> Result<Vec<League>> {
     Ok(r.json().await?)
 }
 
-/// "auto" -> first league that is not Standard/Hardcore/HC/SSF, else Standard.
+fn no_prices_yet(league: &str) -> String {
+    format!(
+        "poe.ninja has no prices for {league} right now (a new league usually gets them within a few hours). \
+         Nothing was written; your filters keep their last prices."
+    )
+}
+
+/// "auto" -> first softcore trade league that is not a permanent one (Standard, Early Access)
+/// or a variant (Hardcore/HC/SSF/Ruthless), else Standard.
 pub fn pick_league(setting: &str, leagues: &[League]) -> String {
     if setting.trim().is_empty() || setting.eq_ignore_ascii_case("auto") {
         let challenge = leagues.iter().find(|l| {
             let n = l.name.to_ascii_lowercase();
-            !(n == "standard" || n.contains("hardcore") || n.starts_with("hc ") || n.contains("ssf") || n.contains("ruthless"))
+            !(n == "standard"
+                || n == "early access"
+                || n.contains("hardcore")
+                || n.starts_with("hc ")
+                || n.contains("ssf")
+                || n.contains("ruthless"))
         });
         return challenge.map(|l| l.name.clone()).unwrap_or_else(|| "Standard".into());
     }
@@ -194,7 +207,10 @@ pub async fn fetch_prices(c: &reqwest::Client, league: &str, plan: &FetchPlan<'_
             .with_context(|| format!("fetching {ty} ({league})"))?;
         let ov: Overview = serde_json::from_str(&text).with_context(|| format!("parsing {ty} response"))?;
         if ov.lines.is_empty() {
+            // An empty category has no currency rates to convert with; skip it.
             empty_types.push(ty.clone());
+            raw.insert(ty.clone(), text);
+            continue;
         }
         let to_div = divines_per_primary(&ov.core, ty)?;
         if ty == "Currency" {
@@ -277,10 +293,10 @@ pub async fn fetch_prices(c: &reqwest::Client, league: &str, plan: &FetchPlan<'_
         group_prices.insert(group.clone(), bases);
     }
     if types.iter().any(|t| t == "Currency") && empty_types.iter().any(|t| t == "Currency") {
-        bail!("poe.ninja returned no Currency prices for {league}; refusing to sync");
+        bail!("{}", no_prices_yet(league));
     }
     if prices.is_empty() {
-        bail!("poe.ninja returned no prices for {league}");
+        bail!("{}", no_prices_yet(league));
     }
     Ok(PriceSnapshot {
         league: league.to_string(),
@@ -320,4 +336,18 @@ pub fn load_latest_snapshot(dir: &std::path::Path) -> Option<PriceSnapshot> {
     let last = names.pop()?;
     let text = std::fs::read_to_string(last.join("prices.json")).ok()?;
     serde_json::from_str(&text).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_league_skips_permanent_leagues() {
+        let l = |n: &str| League { id: n.to_string(), name: n.to_string() };
+        let list = [l("Early Access"), l("HC Early Access"), l("Standard"), l("Hardcore"), l("HC Conquerors of Wraeclast"), l("Conquerors of Wraeclast")];
+        assert_eq!(pick_league("auto", &list), "Conquerors of Wraeclast");
+        assert_eq!(pick_league("auto", &list[..4]), "Standard");
+        assert_eq!(pick_league(" Standard ", &list), "Standard");
+    }
 }
