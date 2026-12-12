@@ -173,13 +173,15 @@ async fn get_text(c: &reqwest::Client, cache_dir: Option<&Path>, path: &str, que
 
 /// Divines per unit of the response's primary currency.
 /// `core.rates[x]` = units of x per 1 unit of the primary currency.
-fn divines_per_primary(core: &Core, what: &str) -> Result<f64> {
+/// Early in a league some responses have prices but no rates; `known` (currency -> divines,
+/// from this run's earlier responses) covers those.
+fn divines_per_primary(core: &Core, known: &HashMap<String, f64>, what: &str) -> Result<f64> {
     if core.primary == "divine" || core.primary.is_empty() {
         return Ok(1.0);
     }
-    match core.rates.get("divine") {
+    match core.rates.get("divine").or_else(|| known.get(&core.primary)) {
         Some(r) if *r > 0.0 => Ok(*r),
-        _ => bail!("{what}: unknown primary currency '{}'", core.primary),
+        _ => bail!("{what}: prices are in '{}' but poe.ninja gave no divine rate for it", core.primary),
     }
 }
 
@@ -198,6 +200,7 @@ pub async fn fetch_prices(c: &reqwest::Client, league: &str, plan: &FetchPlan<'_
     let mut raw = BTreeMap::new();
     let mut empty_types = Vec::new();
     let mut ex_per_div = 0.0;
+    let mut known_rates: HashMap<String, f64> = HashMap::new();
     for (i, ty) in types.iter().enumerate() {
         if i > 0 {
             tokio::time::sleep(Duration::from_millis(400)).await;
@@ -212,7 +215,8 @@ pub async fn fetch_prices(c: &reqwest::Client, league: &str, plan: &FetchPlan<'_
             raw.insert(ty.clone(), text);
             continue;
         }
-        let to_div = divines_per_primary(&ov.core, ty)?;
+        let to_div = divines_per_primary(&ov.core, &known_rates, ty)?;
+        known_rates.entry(ov.core.primary.clone()).or_insert(to_div);
         if ty == "Currency" {
             let ex_per_primary =
                 if ov.core.primary == "exalted" { Some(1.0) } else { ov.core.rates.get("exalted").copied() };
@@ -265,7 +269,7 @@ pub async fn fetch_prices(c: &reqwest::Client, league: &str, plan: &FetchPlan<'_
                 continue;
             }
             let Some(core) = &ov.core else { bail!("{ty}: response has prices but no currency rates") };
-            let to_div = divines_per_primary(core, ty)?;
+            let to_div = divines_per_primary(core, &known_rates, ty)?;
             for l in ov.lines.iter().filter(|l| !l.corrupted) {
                 let (Some(base), Some(v)) = (l.base_type.as_ref(), l.primary_value) else { continue };
                 let cand = Price {
@@ -349,5 +353,13 @@ mod tests {
         assert_eq!(pick_league("auto", &list), "Conquerors of Wraeclast");
         assert_eq!(pick_league("auto", &list[..4]), "Standard");
         assert_eq!(pick_league(" Standard ", &list), "Standard");
+    }
+
+    #[test]
+    fn missing_rates_fall_back_to_known_ones() {
+        let core: Core = serde_json::from_str(r#"{"primary":"exalted","secondary":"divine","rates":{},"items":[]}"#).unwrap();
+        let known = HashMap::from([("exalted".to_string(), 0.025)]);
+        assert_eq!(divines_per_primary(&core, &known, "UniqueWeapons").unwrap(), 0.025);
+        assert!(divines_per_primary(&core, &HashMap::new(), "UniqueWeapons").is_err());
     }
 }
