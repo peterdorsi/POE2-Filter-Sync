@@ -6,6 +6,7 @@ use crate::history::{self, SyncRecord};
 use crate::install;
 use crate::ninja;
 use crate::render::{self, RenderOptions, StackOptions};
+use crate::summary::{self, PriceChange, Summary};
 use crate::tiering::{self, Move, TierInput, TierParams, TierState};
 use crate::upstream;
 use anyhow::{Context, Result};
@@ -25,6 +26,7 @@ pub struct SyncReport {
     pub league_start: bool,
     pub upstream: String,
     pub moves: Vec<Move>,
+    pub summary: Summary,
     /// Moves into S or A from a lower tier (toast-worthy).
     pub high_tier: Vec<Move>,
     pub written: Vec<String>,
@@ -47,6 +49,7 @@ pub async fn sync(paths: &Paths, opts: &SyncOptions) -> Result<SyncReport> {
                 league: Some(r.league.clone()),
                 upstream: Some(r.upstream.clone()),
                 moves: r.moves.clone(),
+                summary: Some(r.summary.clone()),
                 written: r.written.clone(),
                 warnings: r.warnings.clone(),
             },
@@ -57,6 +60,7 @@ pub async fn sync(paths: &Paths, opts: &SyncOptions) -> Result<SyncReport> {
                 league: None,
                 upstream: None,
                 moves: vec![],
+                summary: None,
                 written: vec![],
                 warnings: vec![],
             },
@@ -112,6 +116,8 @@ async fn sync_inner(paths: &Paths, opts: &SyncOptions) -> Result<SyncReport> {
             format!("poe.ninja has no prices for {t} right now; those items keep their current tiers")
         });
     }
+    // Read before this sync's own prices are saved over it as the latest.
+    let before = ninja::load_latest_snapshot(&paths.snapshots_dir());
     if !opts.dry_run {
         let _ = ninja::save_snapshot(&paths.snapshots_dir(), &snap, cfg.keep_snapshot_days);
     }
@@ -216,21 +222,21 @@ async fn sync_inner(paths: &Paths, opts: &SyncOptions) -> Result<SyncReport> {
         save_json(&paths.state(), &state)?;
     }
 
-    let high_tier = assignment
-        .moves
-        .iter()
-        .filter(|m| {
-            let top = |t: &str| tiering::ladder_index(t).is_some_and(|i| i <= 1);
-            top(&m.to) && !top(&m.from)
-        })
-        .cloned()
-        .collect();
+    let high_tier = assignment.moves.iter().filter(|m| summary::reached_top(m)).cloned().collect();
+    let change = before.as_ref().map(|before| PriceChange {
+        before,
+        after: &snap,
+        min_volume: cfg.min_volume,
+        min_listings: cfg.min_listings,
+    });
+    let summary = summary::build(&assignment.moves, change.as_ref());
     Ok(SyncReport {
         at: now,
         league,
         league_start,
         upstream: up.tag.clone(),
         moves: assignment.moves,
+        summary,
         high_tier,
         written,
         warnings,

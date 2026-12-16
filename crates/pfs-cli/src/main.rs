@@ -258,8 +258,12 @@ fn print_report(r: &pfs_core::SyncReport) {
         r.stack_rules,
         if r.league_start { " · league-start mode" } else { "" }
     );
-    if r.moves.is_empty() {
-        println!("no tier changes");
+    println!("{}", r.summary.headline);
+    for l in &r.summary.lines {
+        println!("  {}: {}", l.label, l.text);
+    }
+    if !r.moves.is_empty() {
+        println!();
     }
     for m in &r.moves {
         let price = m.div.map(|d| format!("{d:.4} div")).unwrap_or_else(|| "-".into());

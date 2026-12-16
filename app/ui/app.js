@@ -121,6 +121,12 @@ async function hydrateArt(root = document) {
   }
 }
 
+function summaryBox(s, withHeadline = true) {
+  if (!s || (!withHeadline && !s.lines.length)) return '';
+  const rows = s.lines.map((l) => `<div><dt>${esc(l.label)}</dt><dd>${esc(l.text)}</dd></div>`).join('');
+  return `<div class="summary">${withHeadline ? `<strong>${esc(s.headline)}</strong>` : ''}${rows ? `<dl>${rows}</dl>` : ''}</div>`;
+}
+
 function movesTable(moves, withReason = true) {
   if (!moves || !moves.length) return '<div class="empty">No tier changes.</div>';
   const rows = moves.map((m) => {
@@ -185,11 +191,13 @@ function renderOverview() {
   if (lastReport) {
     $('ovMovesTitle').textContent = lastReport.dry_run ? `Preview: ${lastReport.moves.length} changes (not written)` : `Latest sync: ${lastReport.moves.length} changes`;
     $('ovWarnings').innerHTML = (lastReport.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('');
+    $('ovSummary').innerHTML = summaryBox(lastReport.summary);
     $('ovMoves').innerHTML = movesTable(lastReport.moves);
   } else {
     const last = state.history.find((h) => h.ok);
     $('ovMovesTitle').textContent = last ? `Latest sync: ${last.moves.length} changes` : 'Latest tier changes';
     $('ovWarnings').innerHTML = last ? (last.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('') : '';
+    $('ovSummary').innerHTML = last ? summaryBox(last.summary) : '';
     $('ovMoves').innerHTML = last ? movesTable(last.moves) : '<div class="empty">No sync yet. Press “Refresh now”, or “Preview changes” to see what would change without writing anything.</div>';
   }
   hydrateArt($('ovMoves'));
@@ -418,8 +426,8 @@ $('btnUpUpdate').addEventListener('click', (e) => busy(e.target, async () => {
 function renderHistory() {
   if (!state.history.length) { $('historyList').innerHTML = '<div class="empty">No syncs yet.</div>'; return; }
   $('historyList').innerHTML = state.history.map((h) => `<details class="hist"><summary>
-      <span class="badge ${h.ok ? 'ok' : 'fail'}">${h.ok ? 'OK' : 'FAILED'}</span>${esc(when(h.at))} · ${h.ok ? `${esc(h.league)} · ${h.moves.length} changes` : esc(h.error)}</summary>
-      ${(h.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('')}${h.ok ? movesTable(h.moves) : ''}</details>`).join('');
+      <span class="badge ${h.ok ? 'ok' : 'fail'}">${h.ok ? 'OK' : 'FAILED'}</span>${esc(when(h.at))} · ${h.ok ? `${esc(h.league)} · ${esc(h.summary.headline)}` : esc(h.error)}</summary>
+      ${(h.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('')}${h.ok ? summaryBox(h.summary, false) + movesTable(h.moves) : ''}</details>`).join('');
   // Art loads when a sync's details are opened.
   $('historyList').querySelectorAll('details').forEach((d) => d.addEventListener('toggle', () => { if (d.open) hydrateArt(d); }));
 }
@@ -427,7 +435,7 @@ function renderHistory() {
 // ---------- actions ----------
 $('btnSync').addEventListener('click', (e) => busy(e.target, async () => {
   lastReport = await invoke('sync_now', { dryRun: false });
-  notify(`Synced ${lastReport.league}: ${lastReport.moves.length} tier changes.`);
+  notify(`Synced ${lastReport.league}: ${lastReport.summary.headline}.`);
   await load();
 }).catch(() => load()));
 

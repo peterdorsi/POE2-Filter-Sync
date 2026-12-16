@@ -8,6 +8,7 @@ pub mod install;
 pub mod ninja;
 pub mod parse;
 pub mod render;
+pub mod summary;
 pub mod sync;
 pub mod tiering;
 pub mod upstream;

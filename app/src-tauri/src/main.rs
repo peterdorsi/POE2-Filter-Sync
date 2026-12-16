@@ -169,13 +169,13 @@ async fn run_sync(app: &AppHandle, dry_run: bool) -> Result<SyncReport, String> 
                     let names: Vec<String> =
                         r.high_tier.iter().take(4).map(|m| format!("{} → {}", m.name, m.to.to_uppercase())).collect();
                     let more = if r.high_tier.len() > 4 { format!(" (+{} more)", r.high_tier.len() - 4) } else { String::new() };
-                    toast(app, "Items worth picking up now", &format!("{}{more}", names.join(", ")));
+                    toast(app, "Items worth picking up now", &format!("{}{more}\n{}", names.join(", "), r.summary.headline));
                 }
                 if cfg.toasts.updated && !r.moves.is_empty() {
                     toast(
                         app,
                         "Filters updated",
-                        &format!("{} tier changes. Type /reloaditemfilter in PoE2's chat (or press your reload key) to load it.", r.moves.len()),
+                        &format!("{}. Type /reloaditemfilter in PoE2's chat (or press your reload key) to load it.", r.summary.headline),
                     );
                 }
             }

@@ -123,7 +123,7 @@ version has no GitHub release.
 | `snapshots\` | Raw poe.ninja data, 14 days |
 | `cache\ninja\` | Last poe.ninja responses and their ETags, for conditional requests |
 | `backups\` | Previous `PFS_*` files |
-| `history.jsonl`, `changelog.md` | Every sync and every tier move |
+| `history.jsonl`, `changelog.md` | Every sync: a short summary (what reached or left the top tiers, biggest price changes) and every tier move |
 | `advice\` | Reports from the optional Claude advisor (`advisor/PROMPT.md`) |
 
 Set `PFS_HOME` to use another data folder (handy for testing).

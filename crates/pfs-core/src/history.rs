@@ -1,6 +1,7 @@
 //! Sync history (jsonl, for the app) and a human-readable changelog.
 
 use crate::config::Paths;
+use crate::summary::{self, Summary};
 use crate::tiering::Move;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,9 @@ pub struct SyncRecord {
     pub league: Option<String>,
     pub upstream: Option<String>,
     pub moves: Vec<Move>,
+    /// Missing in records written before 0.1.7; `recent` fills it in from the moves.
+    #[serde(default)]
+    pub summary: Option<Summary>,
     pub written: Vec<String>,
     pub warnings: Vec<String>,
 }
@@ -27,6 +31,15 @@ pub fn append(paths: &Paths, rec: &SyncRecord) -> Result<()> {
     let local = rec.at.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M");
     if rec.ok {
         writeln!(md, "\n## {local} · {} · {} moves", rec.league.as_deref().unwrap_or("?"), rec.moves.len())?;
+        if let Some(s) = &rec.summary {
+            writeln!(md, "\n**{}**", s.headline)?;
+            for l in &s.lines {
+                writeln!(md, "- **{}:** {}", l.label, l.text)?;
+            }
+            if !rec.moves.is_empty() {
+                writeln!(md, "\nAll changes:\n")?;
+            }
+        }
         for m in &rec.moves {
             let price = m.div.map(|d| format!(" ({d:.4} div)")).unwrap_or_default();
             writeln!(md, "- {} [{}] {} → {}{} — {}", m.name, m.ty, m.from, m.to, price, m.reason)?;
@@ -45,5 +58,8 @@ pub fn recent(paths: &Paths, n: usize) -> Vec<SyncRecord> {
     let mut v: Vec<SyncRecord> = text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
     v.reverse();
     v.truncate(n);
+    for r in v.iter_mut().filter(|r| r.ok && r.summary.is_none()) {
+        r.summary = Some(summary::build(&r.moves, None));
+    }
     v
 }

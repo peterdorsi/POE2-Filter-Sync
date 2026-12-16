@@ -105,6 +105,12 @@ tr:hover td { background: var(--panel-2); }
 .banner.error { background: var(--err-soft); color: var(--err); border: 1px solid color-mix(in srgb, var(--err) 30%, transparent); }
 .warn { color: var(--warn); margin: 4px 0; font-size: 13px; }
 
+.summary { background: rgba(127, 127, 127, .08); border-radius: 8px; padding: 10px 12px; margin: 10px 0; }
+.summary dl { margin: 0; display: grid; gap: 4px; }
+.summary strong + dl { margin-top: 6px; }
+.summary dl > div { display: grid; grid-template-columns: 230px 1fr; gap: 12px; }
+.summary dt { color: var(--muted); }
+.summary dd { margin: 0; }
 .hist { border-bottom: 1px solid var(--border); padding: 8px 0; }
 .hist summary { font-weight: 550; }
 .badge { font-size: 11.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; margin-right: 6px; }
