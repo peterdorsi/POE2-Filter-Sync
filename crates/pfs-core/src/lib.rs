@@ -5,6 +5,7 @@ pub mod base;
 pub mod config;
 pub mod history;
 pub mod install;
+pub mod links;
 pub mod ninja;
 pub mod parse;
 pub mod render;

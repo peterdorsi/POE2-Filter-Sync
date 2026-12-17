@@ -538,6 +538,13 @@ fn open_path(app: AppHandle, which: String) -> Result<(), String> {
     app.opener().open_path(p.display().to_string(), None::<&str>).map_err(err)
 }
 
+/// Opens an item's PoE2DB page in the browser. The address is built here, so the
+/// window can only ever open item pages.
+#[tauri::command]
+fn open_item(app: AppHandle, name: String) -> Result<(), String> {
+    app.opener().open_url(pfs_core::links::poe2db(&name), None::<&str>).map_err(err)
+}
+
 // ---------- tray ----------
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -629,7 +636,8 @@ fn main() {
             search_items,
             upstream_check,
             upstream_update,
-            open_path
+            open_path,
+            open_item
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

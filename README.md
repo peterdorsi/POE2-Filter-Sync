@@ -49,6 +49,7 @@ poe.ninja PoE2 prices ──────►├─► tiering (thresholds, hyster
   win over NeverSink's and the price tiers, and survive every sync. PFS creates it with a few
   commented examples and never changes it afterwards; Settings → Open my rules opens it.
   Turn it off in Settings (`custom_rules`).
+- Item names in the app link to the item's page on [PoE2DB](https://poe2db.tw/us/).
 - Output goes to new files (`PFS_*`), so your original filters stay as they are. The last 20
   builds are kept as backups for rollback.
 - PoE2 doesn't reload filters on its own. After a sync, type `/reloaditemfilter` in chat, or press

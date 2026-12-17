@@ -94,9 +94,17 @@ const GROUPS = {
   'uniques': ['Uniques', 'crown'],
 };
 const groupOf = (ty) => GROUPS[ty] || [ty, 'dot'];
+// A name that opens the item's PoE2DB page.
+function itemLink(name) {
+  return `<button type="button" class="link" data-item="${esc(name)}" title="Open ${esc(name)} on PoE2DB">${esc(name)}</button>`;
+}
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-item]');
+  if (b) invoke('open_item', { name: b.dataset.item }).catch((e) => notify(String(e)));
+});
 // Item cell: the group glyph until the item's art has loaded (or if it has none).
 function itemCell(ty, name, extra = '') {
-  return `<span class="item"><span class="icon" data-art="${esc(ty + '|' + name)}">${GLYPH[groupOf(ty)[1]]}</span><span>${esc(name)}${extra}</span></span>`;
+  return `<span class="item"><span class="icon" data-art="${esc(ty + '|' + name)}">${GLYPH[groupOf(ty)[1]]}</span><span>${itemLink(name)}${extra}</span></span>`;
 }
 function groupCell(ty) {
   const [label, g] = groupOf(ty);
@@ -340,7 +348,7 @@ async function searchItems() {
     return;
   }
   $('itemTable').innerHTML = `<thead><tr><th>Item</th><th>Group</th><th>Tier</th><th class="num">Price</th><th class="num">Volume</th><th>Pin</th></tr></thead><tbody>` +
-    rows.map((r) => `<tr><td class="name">${itemCell(r.ty, r.name, r.source ? ` <span class="muted small">(${esc(r.source)})</span>` : '')}</td><td class="muted">${groupCell(r.ty)}</td><td>${tierChip(r.tier)}</td>
+    rows.map((r) => `<tr><td class="name">${itemCell(r.ty, r.name, r.source ? ` <span class="muted small">(${itemLink(r.source)})</span>` : '')}</td><td class="muted">${groupCell(r.ty)}</td><td>${tierChip(r.tier)}</td>
       <td class="num">${price(r.div, r.ex)}</td><td class="num">${r.listings != null ? `${r.listings} listed` : r.volume != null ? r.volume.toFixed(1) : '—'}</td>
       <td><select data-name="${esc(r.name)}" class="pinSel"><option value="">—</option>${LADDER.map((t) => `<option value="${t}" ${r.pinned === t ? 'selected' : ''}>${t.toUpperCase()}</option>`).join('')}</select></td></tr>`).join('') + '</tbody>';
   hydrateArt($('itemTable'));
@@ -358,7 +366,7 @@ function renderPins() {
   const pins = Object.entries(state.pins);
   const derived = Object.keys(state.derived_pins).length;
   $('pinList').innerHTML = (pins.length
-    ? pins.map(([n, t]) => `<span class="pin">${esc(n)} ${tierChip(t)}<button class="ghost small" data-unpin="${esc(n)}" title="Remove pin">✕</button></span>`).join('')
+    ? pins.map(([n, t]) => `<span class="pin">${itemLink(n)} ${tierChip(t)}<button class="ghost small" data-unpin="${esc(n)}" title="Remove pin">✕</button></span>`).join('')
     : '<div class="muted">No pins. Pick a tier in the Pin column above.</div>') +
     (derived ? `<p class="muted small">${derived} more pins come from FilterBlade imports (see Bases).</p>` : '');
   $('pinList').querySelectorAll('[data-unpin]').forEach((b) => b.addEventListener('click', async () => {
