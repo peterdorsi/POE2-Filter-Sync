@@ -214,10 +214,21 @@ pub fn apply(base: &FilterDoc, a: &Assignment, opts: &RenderOptions) -> FilterDo
         }
     }
     held.retain(|k| !in_ladder.contains(k));
+    // The base may be newer than the NeverSink release the tiers come from. A name it
+    // doesn't have was probably renamed or removed, and PoE2 rejects the whole filter
+    // over an unknown name, so it's only added if poe.ninja lists it.
+    let known = doc.all_base_type_names();
     for (ty, names) in &a.tiers {
         let Some(tiers) = desired.get_mut(ty) else { continue };
         for (name, tier) in names {
             if held.contains(&(ty.clone(), name.clone())) {
+                continue;
+            }
+            let priced = match opts.group_prices.get(ty) {
+                Some(m) => m.contains_key(name),
+                None => opts.prices.contains_key(name),
+            };
+            if !priced && !known.contains(name) {
                 continue;
             }
             if let Some(set) = tiers.get_mut(tier) {
@@ -401,6 +412,22 @@ pub fn validate(base: &FilterDoc, out: &FilterDoc, managed: &[String]) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn items_the_base_dropped_are_only_added_back_with_a_price() {
+        let base = FilterDoc::parse("Show # $type->currency $tier->a\n\tBaseType == \"Orb A\"\n");
+        let mut a = Assignment::default();
+        a.tiers.insert(
+            "currency".into(),
+            ["Orb A", "Renamed Orb", "New Orb"].iter().map(|n| (n.to_string(), "a".to_string())).collect(),
+        );
+        let prices: HashMap<String, Price> =
+            [("New Orb".to_string(), Price { div: 1.0, volume: 10.0, category: "Currency".into(), listings: None, source: None, icon: None })].into();
+        let groups = BTreeMap::new();
+        let out = apply(&base, &a, &RenderOptions { prices: &prices, group_prices: &groups, ex_per_div: 0.0, price_comments: false, stamp: vec![], stacks: None, import: None });
+        let names = out.blocks().next().unwrap().base_types().unwrap();
+        assert_eq!(names, vec!["New Orb".to_string(), "Orb A".to_string()]);
+    }
 
     #[test]
     fn items_hidden_by_the_base_stay_hidden() {
