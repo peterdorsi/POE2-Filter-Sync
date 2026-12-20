@@ -44,11 +44,37 @@ function until(iso) {
   if (mins <= 0) return 'due now';
   return mins < 60 ? `in ${mins} min` : `in ${(mins / 60).toFixed(1)} h`;
 }
-function price(div, ex) {
+// ---------- prices ----------
+// Prices are stored in divines and shown in the unit picked in the header.
+const UNITS = ['div', 'ex', 'chaos'];
+let unit = localStorage.getItem('unit');
+if (!UNITS.includes(unit)) unit = 'div';
+
+// One decimal is plenty; only prices too small for that keep their first digit.
+function round(n) {
+  if (n >= 99.95) return Math.round(n).toLocaleString('en-US');
+  if (n >= 0.095 || n === 0) return n.toFixed(1);
+  return n >= 0.001 ? String(+n.toPrecision(1)) : '<0.001';
+}
+// `rates` are those of the sync the price is from; the latest ones stand in when it has none.
+function inUnit(div, u, rates) {
+  const r = rates || state?.rates;
+  return u === 'div' ? div : r ? div * r[u] : null;
+}
+function price(div, rates) {
   if (div == null) return '—';
-  if (div >= 1) return `${div.toFixed(2)} div`;
-  if (ex != null) return `${ex >= 10 ? ex.toFixed(0) : ex.toFixed(1)} ex`;
-  return `${div.toFixed(4)} div`;
+  const v = inUnit(div, unit, rates);
+  return v == null ? `${round(div)} div` : `${round(v)} ${unit}`;
+}
+// Tooltip with the price in every unit.
+function allUnits(div, rates) {
+  if (div == null) return '';
+  return UNITS.map((u) => [inUnit(div, u, rates), u]).filter(([v]) => v != null).map(([v, u]) => `${round(v)} ${u}`).join(' · ');
+}
+// Summaries are saved as text with prices like "0.62 div" or "5.9 → 9.9 div".
+function pricesInText(text, rates) {
+  return text.replace(/([\d.]+)(?: → ([\d.]+))? div\b/g, (_, a, b) =>
+    b ? `${price(+a, rates).replace(/ \S+$/, '')} → ${price(+b, rates)}` : price(+a, rates));
 }
 let toastTimer;
 function notify(msg, ms = 3500) {
@@ -129,22 +155,22 @@ async function hydrateArt(root = document) {
   }
 }
 
-function summaryBox(s, withHeadline = true) {
+function summaryBox(s, rates, withHeadline = true) {
   if (!s || (!withHeadline && !s.lines.length)) return '';
-  const rows = s.lines.map((l) => `<div><dt>${esc(l.label)}</dt><dd>${esc(l.text)}</dd></div>`).join('');
+  const rows = s.lines.map((l) => `<div><dt>${esc(l.label)}</dt><dd>${esc(pricesInText(l.text, rates))}</dd></div>`).join('');
   return `<div class="summary">${withHeadline ? `<strong>${esc(s.headline)}</strong>` : ''}${rows ? `<dl>${rows}</dl>` : ''}</div>`;
 }
 
-function movesTable(moves, withReason = true) {
+function movesTable(moves, rates) {
   if (!moves || !moves.length) return '<div class="empty">No tier changes.</div>';
   const rows = moves.map((m) => {
     const dir = rank(m.to) < rank(m.from) || m.from === 'new' ? 'up' : 'down';
     return `<tr><td class="name">${itemCell(m.ty, m.name)}</td><td class="muted">${groupCell(m.ty)}</td>
       <td>${tierChip(m.from)}<span class="arrow ${dir}">→</span>${tierChip(m.to)}</td>
-      <td class="num">${m.div != null ? m.div.toFixed(4) + ' div' : '—'}</td>
-      ${withReason ? `<td class="muted">${esc(m.reason)}</td>` : ''}</tr>`;
+      <td class="num" title="${allUnits(m.div, rates)}">${price(m.div, rates)}</td>
+      <td class="muted">${esc(m.reason)}</td></tr>`;
   });
-  return `<div class="table-wrap"><table class="list"><thead><tr><th>Item</th><th>Group</th><th>Tier</th><th class="num">Price</th>${withReason ? '<th>Why</th>' : ''}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+  return `<div class="table-wrap"><table class="list"><thead><tr><th>Item</th><th>Group</th><th>Tier</th><th class="num">Price</th><th>Why</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
 // ---------- tabs ----------
@@ -163,7 +189,17 @@ async function load() {
   renderAll();
 }
 
+function renderUnits() {
+  document.querySelectorAll('#unitSwitch button').forEach((b) => {
+    const u = b.dataset.unit;
+    b.disabled = u !== 'div' && !state.rates;
+    b.setAttribute('aria-pressed', u === (state.rates ? unit : 'div'));
+    b.title = state.rates && u !== 'div' ? `1 div = ${round(state.rates[u])} ${u} (poe.ninja)` : '';
+  });
+}
+
 function renderAll() {
+  renderUnits();
   renderStatus(state.status, state.status_line);
   renderOverview();
   renderSettings();
@@ -199,14 +235,14 @@ function renderOverview() {
   if (lastReport) {
     $('ovMovesTitle').textContent = lastReport.dry_run ? `Preview: ${lastReport.moves.length} changes (not written)` : `Latest sync: ${lastReport.moves.length} changes`;
     $('ovWarnings').innerHTML = (lastReport.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('');
-    $('ovSummary').innerHTML = summaryBox(lastReport.summary);
-    $('ovMoves').innerHTML = movesTable(lastReport.moves);
+    $('ovSummary').innerHTML = summaryBox(lastReport.summary, lastReport.rates);
+    $('ovMoves').innerHTML = movesTable(lastReport.moves, lastReport.rates);
   } else {
     const last = state.history.find((h) => h.ok);
     $('ovMovesTitle').textContent = last ? `Latest sync: ${last.moves.length} changes` : 'Latest tier changes';
     $('ovWarnings').innerHTML = last ? (last.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('') : '';
-    $('ovSummary').innerHTML = last ? summaryBox(last.summary) : '';
-    $('ovMoves').innerHTML = last ? movesTable(last.moves) : '<div class="empty">No sync yet. Press “Refresh now”, or “Preview changes” to see what would change without writing anything.</div>';
+    $('ovSummary').innerHTML = last ? summaryBox(last.summary, last.rates) : '';
+    $('ovMoves').innerHTML = last ? movesTable(last.moves, last.rates) : '<div class="empty">No sync yet. Press “Refresh now”, or “Preview changes” to see what would change without writing anything.</div>';
   }
   hydrateArt($('ovMoves'));
 }
@@ -349,7 +385,7 @@ async function searchItems() {
   }
   $('itemTable').innerHTML = `<thead><tr><th>Item</th><th>Group</th><th>Tier</th><th class="num">Price</th><th class="num">Volume</th><th>Pin</th></tr></thead><tbody>` +
     rows.map((r) => `<tr><td class="name">${itemCell(r.ty, r.name, r.source ? ` <span class="muted small">(${itemLink(r.source)})</span>` : '')}</td><td class="muted">${groupCell(r.ty)}</td><td>${tierChip(r.tier)}</td>
-      <td class="num">${price(r.div, r.ex)}</td><td class="num">${r.listings != null ? `${r.listings} listed` : r.volume != null ? r.volume.toFixed(1) : '—'}</td>
+      <td class="num" title="${allUnits(r.div)}">${price(r.div)}</td><td class="num">${r.listings != null ? `${r.listings} listed` : price(r.volume)}</td>
       <td><select data-name="${esc(r.name)}" class="pinSel"><option value="">—</option>${LADDER.map((t) => `<option value="${t}" ${r.pinned === t ? 'selected' : ''}>${t.toUpperCase()}</option>`).join('')}</select></td></tr>`).join('') + '</tbody>';
   hydrateArt($('itemTable'));
   $('itemTable').querySelectorAll('.pinSel').forEach((sel) => sel.addEventListener('change', async () => {
@@ -435,12 +471,26 @@ function renderHistory() {
   if (!state.history.length) { $('historyList').innerHTML = '<div class="empty">No syncs yet.</div>'; return; }
   $('historyList').innerHTML = state.history.map((h) => `<details class="hist"><summary>
       <span class="badge ${h.ok ? 'ok' : 'fail'}">${h.ok ? 'OK' : 'FAILED'}</span>${esc(when(h.at))} · ${h.ok ? `${esc(h.league)} · ${esc(h.summary.headline)}` : esc(h.error)}</summary>
-      ${(h.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('')}${h.ok ? summaryBox(h.summary, false) + movesTable(h.moves) : ''}</details>`).join('');
+      ${(h.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('')}${h.ok ? summaryBox(h.summary, h.rates, false) + movesTable(h.moves, h.rates) : ''}</details>`).join('');
   // Art loads when a sync's details are opened.
   $('historyList').querySelectorAll('details').forEach((d) => d.addEventListener('toggle', () => { if (d.open) hydrateArt(d); }));
 }
 
 // ---------- actions ----------
+$('unitSwitch').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-unit]');
+  if (!b || !state) return;
+  unit = b.dataset.unit;
+  localStorage.setItem('unit', unit);
+  renderUnits();
+  renderOverview();
+  // Keep opened syncs open while their prices change.
+  const open = [...$('historyList').querySelectorAll('details')].map((d) => d.open);
+  renderHistory();
+  $('historyList').querySelectorAll('details').forEach((d, i) => { d.open = open[i]; });
+  if ($('tab-pins').classList.contains('active')) searchItems();
+});
+
 $('btnSync').addEventListener('click', (e) => busy(e.target, async () => {
   lastReport = await invoke('sync_now', { dryRun: false });
   notify(`Synced ${lastReport.league}: ${lastReport.summary.headline}.`);
@@ -476,7 +526,7 @@ T.event.listen('status', (ev) => {
   if (!state) return;
   state.status = ev.payload;
   renderStatus(ev.payload, null);
-  invoke('get_state').then((s) => { state = s; $('statusLine').textContent = s.status_line; renderOverview(); renderHistory(); });
+  invoke('get_state').then((s) => { state = s; $('statusLine').textContent = s.status_line; renderUnits(); renderOverview(); renderHistory(); });
 });
 
 setInterval(() => state && renderStatus(state.status, state.status_line), 30000);

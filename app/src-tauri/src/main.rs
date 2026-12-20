@@ -280,6 +280,8 @@ struct UiState {
     data_dir: String,
     autostart: bool,
     version: &'static str,
+    /// Exchange rates of the latest prices.
+    rates: Option<ninja::Rates>,
 }
 
 #[tauri::command]
@@ -308,6 +310,7 @@ fn get_state(app: AppHandle) -> Result<UiState, String> {
             .collect(),
         managed_types: Categories::load(&st.paths).map_err(err)?.managed_types,
         strictness_names: STRICTNESS_NAMES.to_vec(),
+        rates: ninja::load_latest_snapshot(&st.paths.snapshots_dir()).and_then(|s| s.rates()),
         data_dir: st.paths.root.display().to_string(),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         version: env!("CARGO_PKG_VERSION"),
@@ -405,7 +408,6 @@ struct ItemRow {
     ty: String,
     tier: String,
     div: Option<f64>,
-    ex: Option<f64>,
     volume: Option<f64>,
     /// Uniques: listings behind the price, and which unique set it.
     listings: Option<u32>,
@@ -433,17 +435,16 @@ fn search_items(app: AppHandle, query: String) -> Result<Vec<ItemRow>, String> {
                     Some(m) => m.get(name),
                     None => sn.prices.get(name),
                 };
-                p.map(|p| (p.clone(), sn.ex_per_div))
+                p.cloned()
             });
             Some(ItemRow {
                 name: name.to_string(),
                 ty: ty.to_string(),
                 tier: s.tier.clone(),
-                div: price.as_ref().map(|(p, _)| p.div),
-                ex: price.as_ref().map(|(p, r)| p.div * r),
-                volume: price.as_ref().map(|(p, _)| p.volume),
-                listings: price.as_ref().and_then(|(p, _)| p.listings),
-                source: price.as_ref().and_then(|(p, _)| p.source.clone()),
+                div: price.as_ref().map(|p| p.div),
+                volume: price.as_ref().map(|p| p.volume),
+                listings: price.as_ref().and_then(|p| p.listings),
+                source: price.as_ref().and_then(|p| p.source.clone()),
                 pinned: pins.pins.get(name).cloned(),
             })
         })

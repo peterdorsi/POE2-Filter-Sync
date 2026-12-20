@@ -1,6 +1,7 @@
 //! Sync history (jsonl, for the app) and a human-readable changelog.
 
 use crate::config::Paths;
+use crate::ninja::Rates;
 use crate::summary::{self, Summary};
 use crate::tiering::Move;
 use anyhow::Result;
@@ -18,6 +19,9 @@ pub struct SyncRecord {
     /// Missing in records written before 0.1.7; `recent` fills it in from the moves.
     #[serde(default)]
     pub summary: Option<Summary>,
+    /// Exchange rates at the time of the sync. Missing in records written before 0.1.10.
+    #[serde(default)]
+    pub rates: Option<Rates>,
     pub written: Vec<String>,
     pub warnings: Vec<String>,
 }

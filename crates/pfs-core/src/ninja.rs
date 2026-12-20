@@ -94,6 +94,21 @@ pub struct PriceSnapshot {
     pub raw: BTreeMap<String, String>,
 }
 
+/// What one divine is worth in the other currencies prices are shown in.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Rates {
+    pub ex: f64,
+    pub chaos: f64,
+}
+
+impl PriceSnapshot {
+    /// None when this snapshot has no usable price for either currency.
+    pub fn rates(&self) -> Option<Rates> {
+        let chaos = self.prices.get("Chaos Orb").map(|p| p.div).filter(|d| *d > 0.0)?;
+        (self.ex_per_div > 0.0).then_some(Rates { ex: self.ex_per_div, chaos: 1.0 / chaos })
+    }
+}
+
 /// Host that serves PoE item art; the only one art is ever downloaded from.
 pub const ART_HOST: &str = "https://web.poecdn.com";
 
@@ -353,6 +368,18 @@ mod tests {
         assert_eq!(pick_league("auto", &list), "Conquerors of Wraeclast");
         assert_eq!(pick_league("auto", &list[..4]), "Standard");
         assert_eq!(pick_league(" Standard ", &list), "Standard");
+    }
+
+    #[test]
+    fn rates_come_from_the_snapshot_prices() {
+        let mut snap: PriceSnapshot = serde_json::from_str(
+            r#"{"league":"L","fetched_at":"2026-12-17T13:00:00Z","ex_per_div":200.0,"empty_types":[],
+                "prices":{"Chaos Orb":{"div":0.04,"volume":1.0,"category":"Currency"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(snap.rates(), Some(Rates { ex: 200.0, chaos: 25.0 }));
+        snap.prices.clear();
+        assert_eq!(snap.rates(), None);
     }
 
     #[test]

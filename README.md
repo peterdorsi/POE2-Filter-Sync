@@ -50,6 +50,7 @@ poe.ninja PoE2 prices ──────►├─► tiering (thresholds, hyster
   commented examples and never changes it afterwards; Settings → Open my rules opens it.
   Turn it off in Settings (`custom_rules`).
 - Item names in the app link to the item's page on [PoE2DB](https://poe2db.tw/us/).
+- Prices can be shown in divine, exalted or chaos orbs, using poe.ninja's rates. Past syncs keep the rates from their own day.
 - Output goes to new files (`PFS_*`), so your original filters stay as they are. The last 20
   builds are kept as backups for rollback.
 - PoE2 doesn't reload filters on its own. After a sync, type `/reloaditemfilter` in chat, or press

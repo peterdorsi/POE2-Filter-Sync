@@ -32,7 +32,12 @@ code { font: 12.5px Consolas, ui-monospace, monospace; background: var(--panel-2
 header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px 10px; }
 .brand { display: flex; gap: 10px; align-items: center; }
 .brand img { border-radius: 7px; }
-.actions { display: flex; gap: 8px; }
+.actions { display: flex; gap: 8px; align-items: center; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-right: 6px; }
+.seg button { border: 0; border-radius: 0; padding: 7px 11px; background: transparent; color: var(--muted); }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); }
+.seg button:focus-visible { outline-offset: -2px; }
 
 nav { display: flex; gap: 2px; padding: 0 16px; border-bottom: 1px solid var(--border); overflow-x: auto; }
 nav button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); padding: 9px 12px; font-weight: 550; }
