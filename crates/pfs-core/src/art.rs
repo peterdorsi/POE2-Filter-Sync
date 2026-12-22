@@ -1,6 +1,6 @@
-//! Item art from the PoE CDN, downloaded once and kept on disk.
+//! Item art from the PoE CDN and poe.ninja, downloaded once and kept on disk.
 
-use crate::ninja::{PriceSnapshot, ART_HOST};
+use crate::ninja::{PriceSnapshot, ART_HOST, NINJA_ART_HOST};
 use anyhow::{bail, Result};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -22,27 +22,30 @@ fn cache_file(dir: &Path, url: &str) -> PathBuf {
     dir.join(format!("{}.png", &h[..16]))
 }
 
-/// PNG bytes for `url`, from the cache or downloaded (only from the PoE CDN).
+/// Image type from the file's first bytes; None for anything but PNG and WebP.
+pub fn mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG") {
+        Some("image/png")
+    } else if bytes.len() > 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// PNG or WebP bytes for `url`, from the cache or downloaded (only from the two known hosts).
 /// The flag says whether it was downloaded just now.
 pub async fn get(c: &reqwest::Client, dir: &Path, url: &str) -> Result<(Vec<u8>, bool)> {
-    if !url.starts_with(&format!("{ART_HOST}/")) {
-        bail!("not a PoE CDN image: {url}");
+    if ![ART_HOST, NINJA_ART_HOST].iter().any(|h| url.starts_with(&format!("{h}/"))) {
+        bail!("not from a known image host: {url}");
     }
     let file = cache_file(dir, url);
     if let Ok(bytes) = std::fs::read(&file) {
         return Ok((bytes, false));
     }
     let resp = c.get(url).send().await?.error_for_status()?;
-    let png = resp
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.starts_with("image/png"));
-    if !png {
-        bail!("{url} is not a PNG");
-    }
     let bytes = resp.bytes().await?.to_vec();
-    if bytes.len() > MAX_BYTES || !bytes.starts_with(b"\x89PNG") {
+    if bytes.len() > MAX_BYTES || mime(&bytes).is_none() {
         bail!("{url}: unexpected image");
     }
     std::fs::create_dir_all(dir)?;
@@ -57,10 +60,11 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn only_the_poe_cdn_is_used() {
+    async fn only_known_hosts_are_used() {
         let c = reqwest::Client::new();
         let dir = std::env::temp_dir();
         assert!(get(&c, &dir, "https://example.com/x.png").await.is_err());
         assert!(get(&c, &dir, "https://web.poecdn.com.evil.test/x.png").await.is_err());
+        assert!(get(&c, &dir, "https://assets.poe.ninja.evil.test/x.webp").await.is_err());
     }
 }

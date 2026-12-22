@@ -21,6 +21,8 @@ static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""([^"]*)""#).unw
 pub const PFS_MARK: &str = "# pfs";
 /// Header marker of stack rules this tool adds (`Show # pfs-stack ...`).
 pub const PFS_STACK: &str = "# pfs-stack";
+/// Header marker of the SSF filter's own rules (`Show # pfs-ssf ...`).
+pub const PFS_SSF: &str = "# pfs-ssf";
 /// Marks the line before PFS's `Import` of the player's own rules; both go together.
 pub const PFS_IMPORT: &str = "# pfs-import";
 
@@ -67,6 +69,11 @@ impl Block {
     /// A stack rule added by this tool.
     pub fn is_pfs_stack(&self) -> bool {
         self.lines[0].contains(PFS_STACK)
+    }
+
+    /// Any whole rule added by this tool.
+    pub fn is_pfs_rule(&self) -> bool {
+        self.is_pfs_stack() || self.lines[0].contains(PFS_SSF)
     }
 
     fn basetype_index(&self) -> Option<usize> {
@@ -229,7 +236,7 @@ impl FilterDoc {
 
     /// Remove lines previously added by this tool.
     pub fn strip_pfs_lines(&mut self) {
-        // Stack rules are followed by one blank line, which goes with them;
+        // Stack and SSF rules are followed by one blank line, which goes with them;
         // the import marker is followed by its Import line.
         let mut after_stack = false;
         let mut after_import = false;
@@ -238,9 +245,9 @@ impl FilterDoc {
                 Segment::Line(l) if after_stack && l.is_empty() => false,
                 Segment::Line(l) if after_import && l.starts_with("Import ") => false,
                 Segment::Line(l) => !l.starts_with(PFS_MARK),
-                Segment::Block(b) => !b.is_pfs_stack(),
+                Segment::Block(b) => !b.is_pfs_rule(),
             };
-            after_stack = matches!(s, Segment::Block(b) if b.is_pfs_stack());
+            after_stack = matches!(s, Segment::Block(b) if b.is_pfs_rule());
             after_import = matches!(s, Segment::Line(l) if l.starts_with(PFS_IMPORT));
             keep
         });

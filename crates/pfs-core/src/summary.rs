@@ -204,7 +204,7 @@ fn group_name(ty: &str) -> &str {
         "fragments->generic" => "Fragments",
         "gems->lineage" => "Lineage gems",
         "sockets->general" => "Socketables",
-        "xenotiering" => "Verisium",
+        "xenotiering" => "League crafting",
         "uniques" => "Uniques",
         other => other,
     }

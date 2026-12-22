@@ -1,0 +1,98 @@
+# Build layer: Titan, two-handed mace slams (Sunder / Forge Hammer / Earthshatter).
+# Normal/Magic rules go after NeverSink's exceptional items, Rare rules just
+# before its endgame hide layer, and rules without a rarity first.
+# Source: what high-level SSF Titans wear (2026-12-21), see docs/ssf-research.md.
+name = "Titan slam"
+
+# Loud: the bases most Titans craft on. Normal and Magic from item level 80
+# (most worn gear was 80-81), Rare from 75 so it can be identified.
+[[highlight]]
+comment = "Top bases per slot"
+style = "build-top"
+rarity = ["Normal", "Magic"]
+min_ilvl = 80
+bases = [
+  "Massive Greathammer", "Giant Maul",
+  "Warlord Cuirass",
+  "Imperial Greathelm",
+  "Tasalian Greaves",
+  "Massive Mitts",
+]
+
+[[highlight]]
+comment = "Other bases Titans use"
+style = "build-alt"
+rarity = ["Normal", "Magic"]
+min_ilvl = 80
+bases = [
+  "Ironwood Greathammer", "Sacred Maul", "Tawhoan Greatclub",
+  "Abyssal Cuirass", "Ornate Plate", "Champion Cuirass",
+  "Paragon Greathelm", "Masked Greathelm", "Warmonger Greathelm",
+  "Bulwark Greaves", "Totemic Greaves", "Vaal Greaves", "Veteran Sabatons", "Reefsteel Greaves",
+  "Knightly Mitts", "Ornate Mitts", "Vaal Mitts", "Destroyer Mitts", "Titan Mitts",
+  "Tawhoan Tower Shield", "Blacksteel Tower Shield",
+]
+
+[[highlight]]
+comment = "Rares of every base above, to identify"
+style = "build-rare"
+rarity = ["Rare"]
+min_ilvl = 75
+bases = "all-above"
+
+[[highlight]]
+comment = "Jewellery Titans wear"
+style = "build-alt"
+rarity = ["Normal", "Magic", "Rare"]
+min_ilvl = 75
+bases = [
+  "Amethyst Ring", "Prismatic Ring", "Gold Ring", "Sapphire Ring", "Ruby Ring", "Topaz Ring",
+  "Jade Amulet", "Gold Amulet", "Stellar Amulet", "Amber Amulet", "Solar Amulet",
+  "Heavy Belt", "Plate Belt", "Utility Belt",
+]
+
+[[highlight]]
+comment = "Runes and soul cores from the 6 reference builds"
+style = "build-socketable"
+classes = ["Augment"]
+bases = [
+  "Greater Iron Rune", "Perfect Iron Rune",
+  "Greater Body Rune", "Perfect Body Rune",
+  "Greater Desert Rune", "Perfect Desert Rune",
+  "Greater Storm Rune", "Perfect Storm Rune",
+  "Greater Glacial Rune", "Perfect Glacial Rune",
+  "Farrul's Rune of the Chase", "Soul Core of Tacati",
+]
+
+# Styles: loud red-on-white for top bases (same look as your trade highlights),
+# orange for alternatives, plain border for rares.
+[styles.build-top]
+text = [255, 0, 0, 255]
+border = [255, 0, 0, 255]
+background = [255, 255, 255, 255]
+size = 45
+sound = [6, 300]
+icon = "0 Red Star"
+effect = "Red"
+
+[styles.build-alt]
+text = [255, 140, 0, 255]
+border = [255, 140, 0, 255]
+background = [40, 20, 0, 255]
+size = 40
+icon = "1 Orange Diamond"
+effect = "Orange Temp"
+
+[styles.build-rare]
+border = [255, 140, 0, 255]
+size = 38
+
+[styles.build-socketable]
+text = [0, 255, 255, 255]
+border = [0, 255, 255, 255]
+size = 42
+icon = "1 Cyan Pentagon"
+effect = "Cyan Temp"
+
+# No hides in v1: Semi-Strict already hides Normal/Magic gear in maps that no
+# rule above shows. Rares of other bases stay as NeverSink shows them.

@@ -9,6 +9,16 @@ pub fn custom_rules_name(prefix: &str) -> String {
     format!("{prefix}_custom.filter")
 }
 
+/// The SSF filter's file name; it has no strictness level.
+pub fn ssf_output_name(prefix: &str) -> String {
+    format!("{prefix}_SSF.filter")
+}
+
+/// The SSF filter has its own rules file, so trade-league rules never reach it.
+pub fn ssf_custom_rules_name(prefix: &str) -> String {
+    format!("{prefix}_SSF_custom.filter")
+}
+
 /// What a new custom rules file starts with: comments only, so it changes nothing.
 pub const CUSTOM_STARTER: &str = "\
 # Your own PoE2 filter rules. Every PoE2 Filter Sync filter imports this file
@@ -33,10 +43,23 @@ pub const CUSTOM_STARTER: &str = "\
 
 /// Creates the custom rules file if it doesn't exist yet; never overwrites it.
 pub fn ensure_custom_rules(filter_dir: &Path, prefix: &str) -> Result<PathBuf> {
-    let p = filter_dir.join(custom_rules_name(prefix));
+    ensure_rules_file(filter_dir.join(custom_rules_name(prefix)), CUSTOM_STARTER)
+}
+
+/// Same, for the SSF filter's own rules file.
+pub fn ensure_ssf_custom_rules(filter_dir: &Path, prefix: &str) -> Result<PathBuf> {
+    let text = CUSTOM_STARTER
+        .replace("Every PoE2 Filter Sync filter imports", "Only the SSF filter imports")
+        .replace("the price tiers", "the SSF layers");
+    ensure_rules_file(filter_dir.join(ssf_custom_rules_name(prefix)), &text)
+}
+
+fn ensure_rules_file(p: PathBuf, starter: &str) -> Result<PathBuf> {
     if !p.exists() {
-        std::fs::create_dir_all(filter_dir)?;
-        std::fs::write(&p, CUSTOM_STARTER.replace('\n', "\r\n")).with_context(|| format!("writing {}", p.display()))?;
+        if let Some(dir) = p.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&p, starter.replace('\n', "\r\n")).with_context(|| format!("writing {}", p.display()))?;
     }
     Ok(p)
 }
@@ -46,22 +69,23 @@ pub fn output_name(prefix: &str, n: u8) -> String {
 }
 
 /// Back up whatever PFS files currently exist, then atomically write the new ones.
-pub fn install(paths: &Paths, filter_dir: &Path, prefix: &str, outputs: &[(u8, String)], keep: usize) -> Result<Vec<PathBuf>> {
+/// `outputs` are (file name, text).
+pub fn install(paths: &Paths, filter_dir: &Path, outputs: &[(String, String)], keep: usize) -> Result<Vec<PathBuf>> {
     std::fs::create_dir_all(filter_dir).with_context(|| format!("creating {}", filter_dir.display()))?;
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
     let backup = paths.backups_dir().join(&stamp);
     let mut backed_up = false;
-    for (n, _) in outputs {
-        let target = filter_dir.join(output_name(prefix, *n));
+    for (name, _) in outputs {
+        let target = filter_dir.join(name);
         if target.exists() {
             std::fs::create_dir_all(&backup)?;
-            std::fs::copy(&target, backup.join(output_name(prefix, *n)))?;
+            std::fs::copy(&target, backup.join(name))?;
             backed_up = true;
         }
     }
     let mut written = Vec::new();
-    for (n, text) in outputs {
-        let target = filter_dir.join(output_name(prefix, *n));
+    for (name, text) in outputs {
+        let target = filter_dir.join(name);
         write_atomic(&target, text.as_bytes())?;
         written.push(target);
     }

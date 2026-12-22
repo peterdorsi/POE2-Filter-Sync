@@ -41,6 +41,10 @@ impl Paths {
     pub fn advice_dir(&self) -> PathBuf { self.root.join("advice") }
     /// poe.ninja responses with their ETags, for conditional requests.
     pub fn cache_dir(&self) -> PathBuf { self.root.join("cache").join("ninja") }
+    /// The player's own SSF lists (`core.toml`, `builds\*.toml`), used instead of the bundled ones.
+    pub fn ssf_dir(&self) -> PathBuf { self.root.join("ssf") }
+    pub fn wealth_dir(&self) -> PathBuf { self.root.join("wealth") }
+    pub fn wealth_history(&self) -> PathBuf { self.wealth_dir().join("history.jsonl") }
     pub fn art_dir(&self) -> PathBuf { self.root.join("cache").join("art") }
 }
 
@@ -55,6 +59,22 @@ pub struct Toasts {
 impl Default for Toasts {
     fn default() -> Self {
         Toasts { high_tier: true, failure: true, upstream: true, updated: false }
+    }
+}
+
+/// The optional extra filter for solo self-found characters (`<prefix>_SSF.filter`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SsfConfig {
+    pub enabled: bool,
+    /// Strictness level whose base it starts from.
+    pub base_strictness: u8,
+    /// Build profile id. Empty: no build layer.
+    pub build: String,
+}
+impl Default for SsfConfig {
+    fn default() -> Self {
+        SsfConfig { enabled: false, base_strictness: 2, build: "titan-slam".into() }
     }
 }
 
@@ -101,6 +121,7 @@ pub struct Config {
     /// Per-group threshold overrides, e.g. `[thresholds_by_type."currency->omen"]`.
     pub thresholds_by_type: BTreeMap<String, BTreeMap<String, f64>>,
     pub toasts: Toasts,
+    pub ssf: SsfConfig,
 }
 
 impl Default for Config {
@@ -135,6 +156,7 @@ impl Default for Config {
             thresholds,
             thresholds_by_type: BTreeMap::new(),
             toasts: Toasts::default(),
+            ssf: SsfConfig::default(),
         }
     }
 }

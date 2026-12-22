@@ -6,7 +6,8 @@ use pfs_core::config::{load_toml, save_toml, Categories, Config, DerivedPins, Ov
 use pfs_core::history::{self, SyncRecord};
 use pfs_core::tiering::{ladder_index, TierState};
 use pfs_core::upstream::{self, UpstreamLock};
-use pfs_core::{install, ninja, SyncOptions, SyncReport};
+use pfs_core::wealth::{self, WealthRecord};
+use pfs_core::{install, ninja, stash, SyncOptions, SyncReport};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -276,6 +277,8 @@ struct UiState {
     /// Built-in thresholds for groups with their own scale (uniques).
     type_defaults: BTreeMap<String, BTreeMap<String, f64>>,
     strictness_names: Vec<&'static str>,
+    /// SSF build profile ids.
+    ssf_builds: Vec<String>,
     filter_dir: String,
     data_dir: String,
     autostart: bool,
@@ -310,6 +313,7 @@ fn get_state(app: AppHandle) -> Result<UiState, String> {
             .collect(),
         managed_types: Categories::load(&st.paths).map_err(err)?.managed_types,
         strictness_names: STRICTNESS_NAMES.to_vec(),
+        ssf_builds: pfs_core::ssf::list_builds(&st.paths),
         rates: ninja::load_latest_snapshot(&st.paths.snapshots_dir()).and_then(|s| s.rates()),
         data_dir: st.paths.root.display().to_string(),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
@@ -460,7 +464,7 @@ struct ArtRequest {
     name: String,
 }
 
-/// Item art as data URLs, keyed "type|name". Art comes from the PoE CDN once and is
+/// Item art as data URLs, keyed "type|name". Art is downloaded once and is
 /// cached in cache\art; items without art (or that fail to download) are left out.
 #[tauri::command]
 async fn item_art(app: AppHandle, items: Vec<ArtRequest>) -> Result<HashMap<String, String>, String> {
@@ -475,7 +479,7 @@ async fn item_art(app: AppHandle, items: Vec<ArtRequest>) -> Result<HashMap<Stri
         match pfs_core::art::get(&client, &dir, url).await {
             Ok((bytes, fresh)) => {
                 let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
-                out.insert(format!("{}|{}", it.ty, it.name), format!("data:image/png;base64,{b64}"));
+                out.insert(format!("{}|{}", it.ty, it.name), format!("data:{};base64,{b64}", pfs_core::art::mime(&bytes).unwrap_or("image/png")));
                 if fresh {
                     tokio::time::sleep(std::time::Duration::from_millis(60)).await;
                 }
@@ -484,6 +488,71 @@ async fn item_art(app: AppHandle, items: Vec<ArtRequest>) -> Result<HashMap<Stri
         }
     }
     Ok(out)
+}
+
+#[derive(Serialize)]
+struct WealthState {
+    /// Oldest first.
+    history: Vec<WealthRecord>,
+    /// Price of one, in divines, for every item poe.ninja lists.
+    prices: BTreeMap<String, f64>,
+}
+
+#[tauri::command]
+fn wealth_state(app: AppHandle) -> WealthState {
+    let paths = &app.state::<AppState>().paths;
+    WealthState {
+        history: wealth::history(paths),
+        prices: ninja::load_latest_snapshot(&paths.snapshots_dir())
+            .map(|s| s.prices.into_iter().map(|(n, p)| (n, p.div)).collect())
+            .unwrap_or_default(),
+    }
+}
+
+#[derive(Serialize)]
+struct StashView {
+    #[serde(flatten)]
+    read: stash::StashRead,
+    /// Base64 PNG per item, in the same order.
+    thumbs: Vec<String>,
+}
+
+/// Reads a stash screenshot (base64). The picture itself is never stored or sent anywhere.
+#[tauri::command]
+async fn read_stash(app: AppHandle, image: String) -> Result<StashView, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let bytes = STANDARD.decode(image).map_err(err)?;
+    let paths = app.state::<AppState>().paths.clone();
+    let read = stash::read(&paths, bytes).await.map_err(err)?;
+    Ok(StashView { thumbs: read.items.iter().map(|i| STANDARD.encode(&i.thumb)).collect(), read })
+}
+
+#[derive(Deserialize)]
+struct WealthRow {
+    name: String,
+    qty: u32,
+    /// Slot picture to remember under this name, when the player corrected it.
+    learn: Option<String>,
+}
+
+#[tauri::command]
+fn save_wealth(app: AppHandle, rows: Vec<WealthRow>) -> Result<WealthRecord, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let paths = &app.state::<AppState>().paths;
+    let snap = ninja::load_latest_snapshot(&paths.snapshots_dir()).ok_or("no prices yet: run a sync first")?;
+    let counts: Vec<(String, u32)> = rows.iter().map(|r| (r.name.clone(), r.qty)).collect();
+    let rec = wealth::save(paths, &counts, &snap).map_err(err)?;
+    for r in &rows {
+        if let Some(png) = r.learn.as_ref().and_then(|b| STANDARD.decode(b).ok()) {
+            let _ = stash::learn(paths, r.name.trim(), &png);
+        }
+    }
+    Ok(rec)
+}
+
+#[tauri::command]
+fn remove_wealth(app: AppHandle, at: DateTime<Utc>) -> Result<bool, String> {
+    wealth::remove(&app.state::<AppState>().paths, at).map_err(err)
 }
 
 #[derive(Serialize)]
@@ -517,9 +586,15 @@ async fn upstream_update(app: AppHandle) -> Result<UpstreamLock, String> {
 #[tauri::command]
 fn open_path(app: AppHandle, which: String) -> Result<(), String> {
     let st = app.state::<AppState>();
-    if which == "custom" {
+    if which == "custom" || which == "ssf_custom" {
         let cfg = st.config();
-        let p = install::ensure_custom_rules(&cfg.filter_dir().map_err(err)?, &cfg.output_prefix).map_err(err)?;
+        let dir = cfg.filter_dir().map_err(err)?;
+        let p = if which == "custom" {
+            install::ensure_custom_rules(&dir, &cfg.output_prefix)
+        } else {
+            install::ensure_ssf_custom_rules(&dir, &cfg.output_prefix)
+        }
+        .map_err(err)?;
         let p = p.display().to_string();
         // .filter files often have no program set to open them; Notepad always works.
         return app
@@ -635,6 +710,10 @@ fn main() {
             set_pin,
             remove_pin,
             search_items,
+            wealth_state,
+            read_stash,
+            save_wealth,
+            remove_wealth,
             upstream_check,
             upstream_update,
             open_path,

@@ -116,7 +116,7 @@ const GROUPS = {
   'fragments->generic': ['Fragments', 'shard'],
   'gems->lineage': ['Lineage gems', 'gem'],
   'sockets->general': ['Socketables', 'hex'],
-  'xenotiering': ['Verisium', 'hammer'],
+  'xenotiering': ['League crafting', 'hammer'],
   'uniques': ['Uniques', 'crown'],
 };
 const groupOf = (ty) => GROUPS[ty] || [ty, 'dot'];
@@ -179,6 +179,7 @@ document.querySelectorAll('#tabs button').forEach((b) => {
     document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('active', x === b));
     document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x.id === `tab-${b.dataset.tab}`));
     if (b.dataset.tab === 'pins') searchItems();
+    if (b.dataset.tab === 'wealth') loadWealth().catch((e) => notify(String(e), 7000));
     if (b.dataset.tab === 'settings' && !leagues) loadLeagues();
   });
 });
@@ -259,6 +260,13 @@ function renderSettings() {
   $('sReloadKey').value = c.reload_hotkey || '';
   $('sCustom').checked = c.custom_rules;
   $('sCustomName').textContent = `${c.output_prefix}_custom.filter`;
+  $('sSsf').checked = c.ssf.enabled;
+  $('sSsfName').textContent = `${c.output_prefix}_SSF.filter`;
+  const builds = [...new Set([...state.ssf_builds, c.ssf.build])].filter(Boolean);
+  $('sSsfBuild').innerHTML = builds.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`).join('') + '<option value="">None (core rules only)</option>';
+  $('sSsfBuild').value = c.ssf.build;
+  $('sSsfBase').innerHTML = state.strictness_names.map((n, i) => `<option value="${i}">${i} · ${esc(n)}</option>`).join('');
+  $('sSsfBase').value = String(c.ssf.base_strictness);
   $('tHigh').checked = c.toasts.high_tier;
   $('tUpdated').checked = c.toasts.updated;
   $('tFailure').checked = c.toasts.failure;
@@ -308,6 +316,7 @@ $('settingsForm').addEventListener('submit', async (ev) => {
   c.stack_tiers = $('sStacks').checked;
   c.reload_hotkey = $('sReloadKey').value.trim();
   c.custom_rules = $('sCustom').checked;
+  c.ssf = { enabled: $('sSsf').checked, base_strictness: +$('sSsfBase').value, build: $('sSsfBuild').value };
   c.toasts = { high_tier: $('tHigh').checked, updated: $('tUpdated').checked, failure: $('tFailure').checked, upstream: $('tUpstream').checked };
   c.filter_dir = $('sFilterDir').value.trim();
   c.output_prefix = $('sPrefix').value.trim() || 'PFS';
@@ -476,6 +485,214 @@ function renderHistory() {
   $('historyList').querySelectorAll('details').forEach((d) => d.addEventListener('toggle', () => { if (d.open) hydrateArt(d); }));
 }
 
+// ---------- wealth ----------
+let wealth = null; // { history, prices }
+let stash = null;  // the screenshot being checked: { rows, league, warnings }
+
+async function loadWealth() {
+  wealth = await invoke('wealth_state');
+  $('itemNames').innerHTML = Object.keys(wealth.prices).map((n) => `<option value="${esc(n)}">`).join('');
+  renderWealth();
+}
+
+async function readStash(file) {
+  const status = $('stashStatus');
+  $('btnStash').disabled = true;
+  status.className = 'small muted';
+  status.textContent = 'Reading… The first time, this also downloads item pictures and can take a minute.';
+  try {
+    const url = await new Promise((ok, no) => {
+      const r = new FileReader();
+      r.onload = () => ok(r.result);
+      r.onerror = () => no(r.error);
+      r.readAsDataURL(file);
+    });
+    const [read] = await Promise.all([invoke('read_stash', { image: url.slice(url.indexOf(',') + 1) }), loadWealth()]);
+    stash = {
+      league: read.league,
+      warnings: read.warnings,
+      rows: read.items.map((it, i) => ({
+        thumb: read.thumbs[i], name: it.name || '', read: it.name || '', qty: it.qty,
+        // Slots that need a look: 'name', 'qty', both or neither.
+        check: [!it.name_sure && 'name', !it.qty_sure && 'qty'].filter(Boolean),
+      })),
+    };
+    // Uncertain slots first, then by value.
+    stash.rows.sort((a, b) => b.check.length - a.check.length || rowValue(b) - rowValue(a));
+    status.textContent = '';
+    renderStash();
+  } catch (e) {
+    status.className = 'warn';
+    status.textContent = String(e);
+  } finally {
+    $('btnStash').disabled = false;
+  }
+}
+
+const rowPrice = (r) => wealth.prices[r.name.trim()] ?? null;
+const rowValue = (r) => (rowPrice(r) || 0) * r.qty;
+
+function renderStash() {
+  $('stashReview').classList.toggle('hidden', !stash);
+  if (!stash) return;
+  $('stashWarn').innerHTML = stash.warnings.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('');
+  $('stashTable').innerHTML = '<thead><tr><th></th><th>Item</th><th class="num">Count</th><th class="num">Each</th><th class="num">Total</th><th></th></tr></thead><tbody>' +
+    stash.rows.map((r, i) => `<tr data-row="${i}"><td><img class="slot" src="data:image/png;base64,${r.thumb}" alt=""></td>
+      <td class="name"><input type="text" list="itemNames" data-f="name" value="${esc(r.name)}" placeholder="Unknown item" aria-label="Item"></td>
+      <td class="num"><input type="number" min="0" step="1" data-f="qty" value="${r.qty}" aria-label="Count"></td>
+      <td class="num" data-c="each"></td><td class="num" data-c="total"></td><td data-c="check" class="warn"></td></tr>`).join('') + '</tbody>';
+  updateStash();
+}
+
+// Prices, totals and flags; leaves the inputs alone so typing isn't interrupted.
+function updateStash() {
+  if (!stash) return;
+  $('stashTable').querySelectorAll('[data-row]').forEach((tr) => {
+    const r = stash.rows[+tr.dataset.row];
+    const p = rowPrice(r);
+    const cell = (c) => tr.querySelector(`[data-c="${c}"]`);
+    cell('each').textContent = price(p);
+    cell('each').title = allUnits(p);
+    cell('total').textContent = p == null ? '—' : price(p * r.qty);
+    cell('check').textContent = r.check.length ? `⚠ check ${r.check.map((c) => (c === 'qty' ? 'count' : c)).join(' and ')}` : p == null && r.name.trim() ? 'no price' : '';
+  });
+  const total = stash.rows.reduce((s, r) => s + rowValue(r), 0);
+  const left = stash.rows.filter((r) => r.check.length).length;
+  $('stashTotal').textContent = price(total);
+  $('stashTotal').title = allUnits(total);
+  $('stashNote').textContent = `${stash.rows.length} items · ${stash.league}${left ? ` · ${left} to check` : ''}`;
+}
+
+$('stashTable').addEventListener('input', (ev) => {
+  const tr = ev.target.closest('[data-row]');
+  if (!tr) return;
+  const r = stash.rows[+tr.dataset.row];
+  const f = ev.target.dataset.f;
+  r[f] = f === 'qty' ? Math.max(0, parseInt(ev.target.value, 10) || 0) : ev.target.value;
+  updateStash();
+});
+// Leaving a flagged field counts as having checked it.
+$('stashTable').addEventListener('focusout', (ev) => {
+  const tr = ev.target.closest('[data-row]');
+  if (!tr || !stash) return;
+  const r = stash.rows[+tr.dataset.row];
+  if (ev.target.dataset.f === 'name' && !r.name.trim()) return;
+  r.check = r.check.filter((c) => c !== ev.target.dataset.f);
+  updateStash();
+});
+
+$('btnStash').addEventListener('click', () => $('stashFile').click());
+$('stashFile').addEventListener('change', () => {
+  const f = $('stashFile').files[0];
+  $('stashFile').value = '';
+  if (f) readStash(f);
+});
+document.addEventListener('paste', (ev) => {
+  if (!$('tab-wealth').classList.contains('active') || $('btnStash').disabled) return;
+  const it = [...(ev.clipboardData?.items || [])].find((i) => i.type.startsWith('image/'));
+  if (!it) return;
+  ev.preventDefault();
+  readStash(it.getAsFile());
+});
+$('btnStashDrop').addEventListener('click', () => { stash = null; renderStash(); });
+$('btnStashSave').addEventListener('click', (e) => busy(e.target, async () => {
+  const left = stash.rows.filter((r) => r.check.length).length;
+  if (left && !confirm(`${left} ${left === 1 ? 'slot is' : 'slots are'} still marked to check. Save anyway?`)) return;
+  const rows = stash.rows.map((r) => ({
+    name: r.name.trim() || 'Unknown item', qty: r.qty,
+    learn: r.name.trim() && r.name.trim() !== r.read ? r.thumb : null,
+  }));
+  const rec = await invoke('save_wealth', { rows });
+  stash = null;
+  renderStash();
+  notify(`Saved: ${price(rec.total_div, rec.rates)}.`);
+  await loadWealth();
+}).catch(() => {}));
+
+function renderWealth() {
+  if (!wealth) return;
+  updateStash();
+  const h = wealth.history;
+  if (!h.length) {
+    $('wealthNow').innerHTML = '';
+    $('wealthChart').innerHTML = '';
+    $('wealthList').innerHTML = '<div class="empty">Nothing saved yet.</div>';
+    return;
+  }
+  const last = h[h.length - 1];
+  // Compare within one league only.
+  const same = h.filter((r) => r.league === last.league);
+  const prev = same[same.length - 2];
+  const diff = prev && last.total_div - prev.total_div;
+  $('wealthNow').innerHTML = `<div><span class="big" title="${allUnits(last.total_div, last.rates)}">${price(last.total_div, last.rates)}</span>
+    <span class="muted">${esc(when(last.at))} · ${esc(last.league)}</span>
+    ${prev ? `<span class="${diff >= 0 ? 'up' : 'down'}">${diff >= 0 ? '▲' : '▼'} ${price(Math.abs(diff), last.rates)} since ${esc(when(prev.at))}</span>` : ''}</div>`;
+  renderWealthChart(same);
+  $('wealthList').innerHTML = [...h].reverse().map((r) => `<details class="hist"><summary>${esc(when(r.at))} · <b>${price(r.total_div, r.rates)}</b> <span class="muted">${esc(r.league)}</span></summary>
+    <div class="table-wrap"><table class="list"><thead><tr><th>Item</th><th class="num">Count</th><th class="num">Each</th><th class="num">Total</th></tr></thead><tbody>${r.items.map((i) => `<tr><td class="name">${itemLink(i.name)}</td><td class="num">${i.qty}</td><td class="num">${price(i.div, r.rates)}</td><td class="num">${i.div == null ? '—' : price(i.div * i.qty, r.rates)}</td></tr>`).join('')}</tbody></table></div>
+    <button class="ghost small danger" data-drop="${esc(r.at)}">Delete this entry</button></details>`).join('');
+}
+$('wealthList').addEventListener('click', async (ev) => {
+  const b = ev.target.closest('[data-drop]');
+  if (!b || !confirm('Delete this saved value? This can\'t be undone.')) return;
+  try { await invoke('remove_wealth', { at: b.dataset.drop }); await loadWealth(); } catch (e) { notify(String(e), 7000); }
+});
+
+// One line, zero-based, in the unit picked in the header. The list below holds the same numbers.
+function renderWealthChart(recs) {
+  const box = $('wealthChart');
+  if (recs.length < 2) { box.innerHTML = '<p class="muted small">Save another screenshot later to see the trend.</p>'; return; }
+  const W = 900, H = 200, L = 58, R = 74, T = 14, B = 24;
+  const u = recs.every((r) => inUnit(r.total_div, unit, r.rates) != null) ? unit : 'div';
+  const pts = recs.map((r) => ({ r, t: new Date(r.at).getTime(), v: inUnit(r.total_div, u, r.rates) }));
+  const max = Math.max(...pts.map((p) => p.v)) || 1;
+  const raw = max / 3, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+  const top = Math.ceil(max / step) * step;
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+  const x = (t) => L + ((t - t0) / (t1 - t0 || 1)) * (W - L - R);
+  const y = (v) => H - B - (v / top) * (H - T - B);
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)} ${y(p.v).toFixed(1)}`).join('');
+  const ticks = [];
+  for (let v = 0; v <= top + step / 2; v += step) ticks.push(v);
+  const day = (t) => new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  const end = pts[pts.length - 1];
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" tabindex="0" aria-label="Wealth over time in ${u}; the same values are listed below">
+    ${ticks.map((v) => `<line class="gridline" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${(+v.toPrecision(6)).toLocaleString('en-US')}</text>`).join('')}
+    <text x="${L}" y="${H - 6}">${day(t0)}</text>${day(t0) === day(t1) ? '' : `<text x="${W - R}" y="${H - 6}" text-anchor="end">${day(t1)}</text>`}
+    <path class="area" d="${line}L${x(t1).toFixed(1)} ${y(0)}L${x(t0).toFixed(1)} ${y(0)}Z"/><path class="line" d="${line}"/>
+    <line class="cross hidden" y1="${T}" y2="${H - B}"/><circle class="dot" r="4.5" cx="${x(end.t)}" cy="${y(end.v)}"/>
+    <text class="end" x="${x(end.t) + 10}" y="${y(end.v) + 4}">${round(end.v)} ${u}</text></svg><div class="tip hidden"></div>`;
+  const svg = box.querySelector('svg'), tip = box.querySelector('.tip'), cross = box.querySelector('.cross'), dot = box.querySelector('.dot');
+  let at = pts.length - 1;
+  const show = (i) => {
+    at = i;
+    const p = pts[i], px = x(p.t);
+    cross.setAttribute('x1', px); cross.setAttribute('x2', px); cross.classList.remove('hidden');
+    dot.setAttribute('cx', px); dot.setAttribute('cy', y(p.v));
+    tip.innerHTML = '<b></b><span></span>';
+    tip.firstChild.textContent = `${round(p.v)} ${u}`;
+    tip.lastChild.textContent = when(p.r.at);
+    tip.classList.remove('hidden');
+    tip.style.left = `${Math.min(85, Math.max(8, (px / W) * 100))}%`;
+  };
+  const hide = () => {
+    cross.classList.add('hidden'); tip.classList.add('hidden'); at = pts.length - 1;
+    dot.setAttribute('cx', x(end.t)); dot.setAttribute('cy', y(end.v));
+  };
+  svg.addEventListener('pointermove', (ev) => {
+    const b = svg.getBoundingClientRect(), mx = ((ev.clientX - b.left) / b.width) * W;
+    show(pts.reduce((n, p, i) => (Math.abs(x(p.t) - mx) < Math.abs(x(pts[n].t) - mx) ? i : n), 0));
+  });
+  svg.addEventListener('pointerleave', hide);
+  svg.addEventListener('blur', hide);
+  svg.addEventListener('focus', () => show(at));
+  svg.addEventListener('keydown', (ev) => {
+    const d = { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
+    if (d) { ev.preventDefault(); show(Math.min(pts.length - 1, Math.max(0, at + d))); }
+  });
+}
+
 // ---------- actions ----------
 $('unitSwitch').addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-unit]');
@@ -489,6 +706,7 @@ $('unitSwitch').addEventListener('click', (ev) => {
   renderHistory();
   $('historyList').querySelectorAll('details').forEach((d, i) => { d.open = open[i]; });
   if ($('tab-pins').classList.contains('active')) searchItems();
+  renderWealth();
 });
 
 $('btnSync').addEventListener('click', (e) => busy(e.target, async () => {
@@ -517,6 +735,7 @@ $('ovPaused').addEventListener('change', async () => {
   await load();
 });
 
+$('btnSsfCustom').addEventListener('click', () => invoke('open_path', { which: 'ssf_custom' }).catch((e) => notify(String(e))));
 $('btnCustom').addEventListener('click', () => invoke('open_path', { which: 'custom' }).catch((e) => notify(String(e))));
 $('btnFolder').addEventListener('click', () => invoke('open_path', { which: 'filters' }).catch((e) => notify(String(e))));
 $('btnData').addEventListener('click', () => invoke('open_path', { which: 'data' }).catch((e) => notify(String(e))));

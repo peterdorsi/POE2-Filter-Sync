@@ -102,6 +102,11 @@ pub struct Rates {
 }
 
 impl PriceSnapshot {
+    /// Every item name poe.ninja lists.
+    pub fn item_names(&self) -> std::collections::HashSet<String> {
+        self.prices.keys().chain(self.group_prices.values().flat_map(|m| m.keys())).cloned().collect()
+    }
+
     /// None when this snapshot has no usable price for either currency.
     pub fn rates(&self) -> Option<Rates> {
         let chaos = self.prices.get("Chaos Orb").map(|p| p.div).filter(|d| *d > 0.0)?;
@@ -109,8 +114,10 @@ impl PriceSnapshot {
     }
 }
 
-/// Host that serves PoE item art; the only one art is ever downloaded from.
+/// Host of poe.ninja's relative image paths.
 pub const ART_HOST: &str = "https://web.poecdn.com";
+/// poe.ninja's own image host, used for everything but uniques since December 2026.
+pub const NINJA_ART_HOST: &str = "https://assets.poe.ninja";
 
 /// Full URL for a poe.ninja image path (they are relative to the PoE CDN).
 fn art_url(p: &str) -> String {

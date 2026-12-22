@@ -137,3 +137,20 @@ tr:hover td { background: var(--panel-2); }
 .icon.art { background: none; }
 .icon img { width: 28px; height: 28px; object-fit: contain; }
 .grp { display: inline-flex; align-items: center; gap: 6px; }
+
+/* wealth */
+.big { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; margin-right: 6px; }
+.slot { width: 44px; height: 44px; border-radius: 6px; border: 1px solid var(--border); display: block; }
+#stashTable input[type=number] { width: 90px; text-align: right; }
+#stashTable input[type=text] { min-width: 240px; }
+.chart { position: relative; margin: 10px 0; }
+.chart svg { display: block; width: 100%; height: auto; border-radius: 6px; }
+.chart text { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.chart text.end { fill: var(--text); font-weight: 650; }
+.chart .gridline { stroke: var(--border); stroke-width: 1; }
+.chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .area { fill: var(--accent); opacity: .1; }
+.chart .cross { stroke: var(--muted); stroke-width: 1; }
+.chart .dot { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }
+.chart .tip { position: absolute; top: 0; transform: translateX(-50%); pointer-events: none; display: grid; background: var(--panel-2); border: 1px solid var(--border); border-radius: 7px; padding: 5px 9px; font-size: 12.5px; white-space: nowrap; }
+.chart .tip span { color: var(--muted); }

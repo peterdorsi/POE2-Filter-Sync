@@ -1,0 +1,72 @@
+# Core SSF layer: rules every SSF character benefits from.
+# Facts and sources: docs/ssf-research.md
+
+# Chance targets: Normal, not corrupted, any item level. They copy the looks of
+# NeverSink's $type->chancing blocks (chances = loud, chancea = medium).
+# verified = false: poe2db had no page to check the drop source.
+# Uniques with a known drop restriction are left out (Heart of the Well, Rite of
+# Passage, Cradle of Blood, Pragmatism, Svalinn).
+[chance]
+chances = [
+  { base = "Utility Belt",        unique = "Mageblood" },
+  { base = "Heavy Belt",          unique = "Headhunter" },
+  { base = "Silver Charm",        unique = "The Fall of the Axe" },
+  { base = "Jade Amulet",         unique = "Defiance of Destiny" },
+]
+chancea = [
+  { base = "Staunching Charm",    unique = "Sanguis Heroum" },
+  { base = "Antidote Charm",      unique = "Arakaali's Gift" },
+  { base = "Dousing Charm",       unique = "Beira's Anguish" },
+  { base = "Thawing Charm",       unique = "Nascent Hope" },
+  { base = "Topaz Charm",         unique = "Valako's Roar" },
+  { base = "Ruby Charm",          unique = "Ngamahu's Chosen" },
+  { base = "Fierce Greathelm",    unique = "Blood Price" },
+  { base = "Changeling Talisman", unique = "Amor Mandragora" },
+  { base = "Sapphire Charm",      unique = "Breath of the Mountains" },
+  { base = "Bold Sabatons",       unique = "Duskblight" },
+  { base = "Viper Cap",           unique = "Constricting Command" },
+  { base = "Ornate Belt",         unique = "Ryslatha's Coil", verified = false },
+  { base = "Amethyst Charm",      unique = "Forsaken Bangle" },
+  { base = "Gargantuan Mana Flask", unique = "Lavianga's Spirits", verified = false },
+  { base = "Stone Charm",         unique = "For Utopia" },
+  { base = "Gold Ring",           unique = "Ventor's Gamble", verified = false },
+  { base = "Grounding Charm",     unique = "The Black Cat" },
+  { base = "Blacksteel Tower Shield", unique = "Chernobog's Pillar", verified = false },
+  { base = "Champion Cuirass",    unique = "The Brass Dome" },
+  { base = "Giant Maul",          unique = "The Hammer of Faith" },
+]
+
+# Leveling uniques worth chancing for a new character: shown only while AreaLevel < 65.
+[leveling_chance]
+max_area_level = 64
+bases = [
+  { base = "Sanctuary Sword",   unique = "Greentusk" },
+  { base = "Linen Belt",        unique = "Midnight Braid" },
+  { base = "Lizardscale Boots", unique = "Bushwhack" },
+  { base = "Stone Greaves",     unique = "Birth of Fury" },
+  { base = "Rawhide Belt",      unique = "Meginord's Girdle" },
+  { base = "Iron Cuirass",      unique = "Edyrn's Tusks" },
+  { base = "Crone Knife",       unique = "Seske's Spoon" },
+  { base = "Ruby Ring",         unique = "Cracklecreep" },
+  { base = "Emerald Ring",      unique = "Death Rush" },
+  { base = "Wide Belt",         unique = "Birthright Buckle" },
+  { base = "Wrapped Sandals",   unique = "Wanderlust" },
+  { base = "Felt Cap",          unique = "Goldrim" },
+  { base = "Spired Greathelm",  unique = "Thrillsteel" },
+  { base = "Oak Greathammer",   unique = "Hrimnor's Hymn" },
+]
+
+# Crafting supplies, always shown at any stack size.
+# "style" copies the look of a NeverSink block: "<type> <tier>".
+[[supplies]]
+comment = "Shards: they add up in SSF"
+basetypes = ["Chance Shard", "Regal Shard", "Alchemy Shard", "Artificer's Shard", "Transmutation Shard"]
+style = "currency e"
+
+# Safety net for Normal/Magic jewellery that no NeverSink rule shows in maps.
+[[gear]]
+comment = "Jewellery crafting bases"
+classes = ["Rings", "Amulets", "Belts"]
+rarity = ["Normal", "Magic"]
+min_ilvl = 75
+style = "endgame->normalcraft->any t2onlevel"

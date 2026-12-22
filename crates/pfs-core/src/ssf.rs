@@ -1,0 +1,423 @@
+//! The SSF filter: a NeverSink base at its own tiers (no prices) plus a core SSF
+//! layer and one build layer, both from TOML lists. See `docs/ssf-research.md`.
+//!
+//! Rules go in at three places, because the first matching block wins:
+//! - `Top`: ahead of everything (supplies, the best chance bases, socketables);
+//! - `Craft`: after NeverSink's exceptional items, ahead of its crafting bases;
+//! - `Late`: just ahead of its endgame hide layer, so NeverSink's louder styles
+//!   for high-tier unidentified items still win.
+
+use crate::config::Paths;
+use crate::parse::{Block, FilterDoc, Segment, PFS_SSF};
+use anyhow::{bail, Context, Result};
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+pub const DEFAULT_CORE: &str = include_str!("../../../mapping/ssf/core.toml");
+/// Build profiles that ship with the app: id -> TOML.
+const BUNDLED_BUILDS: [(&str, &str); 1] =
+    [("titan-slam", include_str!("../../../mapping/ssf/builds/titan-slam.toml"))];
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ChanceBase {
+    pub base: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Chance {
+    pub chances: Vec<ChanceBase>,
+    pub chancea: Vec<ChanceBase>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct LevelingChance {
+    pub max_area_level: u32,
+    pub bases: Vec<ChanceBase>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Supplies {
+    pub comment: String,
+    pub basetypes: Vec<String>,
+    pub style: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Gear {
+    pub comment: String,
+    pub classes: Vec<String>,
+    pub rarity: Vec<String>,
+    pub min_ilvl: u32,
+    pub style: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Core {
+    /// Real item names that neither NeverSink nor poe.ninja lists yet.
+    #[serde(default)]
+    pub extra_names: Vec<String>,
+    pub chance: Chance,
+    pub leveling_chance: LevelingChance,
+    #[serde(default)]
+    pub supplies: Vec<Supplies>,
+    #[serde(default)]
+    pub gear: Vec<Gear>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum Bases {
+    /// `"all-above"`: every base of the highlights listed before this one.
+    Keyword(String),
+    List(Vec<String>),
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Highlight {
+    pub comment: String,
+    pub style: String,
+    #[serde(default)]
+    pub rarity: Vec<String>,
+    pub min_ilvl: Option<u32>,
+    #[serde(default)]
+    pub classes: Vec<String>,
+    pub bases: Bases,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Style {
+    pub text: Option<Vec<u32>>,
+    pub border: Option<Vec<u32>>,
+    pub background: Option<Vec<u32>>,
+    pub size: Option<u32>,
+    pub sound: Option<Vec<u32>>,
+    pub icon: Option<String>,
+    pub effect: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Build {
+    pub name: String,
+    #[serde(default)]
+    pub highlight: Vec<Highlight>,
+    #[serde(default)]
+    pub styles: BTreeMap<String, Style>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Top,
+    Craft,
+    Late,
+}
+
+/// The bundled core list, or `ssf\core.toml` in the data folder.
+pub fn load_core(paths: &Paths) -> Result<Core> {
+    let p = paths.ssf_dir().join("core.toml");
+    let text = if p.exists() { std::fs::read_to_string(&p)? } else { DEFAULT_CORE.to_string() };
+    toml::from_str(&text).with_context(|| format!("parsing {}", p.display()))
+}
+
+/// Build profile ids: the bundled ones plus `ssf\builds\*.toml` in the data folder.
+pub fn list_builds(paths: &Paths) -> Vec<String> {
+    let mut ids: BTreeSet<String> = BUNDLED_BUILDS.iter().map(|(id, _)| id.to_string()).collect();
+    if let Ok(rd) = std::fs::read_dir(paths.ssf_dir().join("builds")) {
+        for p in rd.flatten().map(|e| e.path()) {
+            if p.extension().and_then(|x| x.to_str()) == Some("toml") {
+                ids.extend(p.file_stem().and_then(|s| s.to_str()).map(str::to_string));
+            }
+        }
+    }
+    ids.into_iter().collect()
+}
+
+/// A build profile by id; an empty id means no build layer. Your own file wins over a bundled one.
+pub fn load_build(paths: &Paths, id: &str) -> Result<Option<Build>> {
+    let id = id.trim();
+    if id.is_empty() {
+        return Ok(None);
+    }
+    if !list_builds(paths).iter().any(|b| b == id) {
+        bail!("no SSF build profile called {id:?}");
+    }
+    let p = paths.ssf_dir().join("builds").join(format!("{id}.toml"));
+    let text = if p.exists() {
+        std::fs::read_to_string(&p)?
+    } else {
+        BUNDLED_BUILDS.iter().find(|(b, _)| *b == id).map(|(_, t)| t.to_string()).unwrap_or_default()
+    };
+    toml::from_str(&text).map(Some).with_context(|| format!("parsing SSF build {id}"))
+}
+
+fn quoted(names: &[String]) -> String {
+    names.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(" ")
+}
+
+/// Style lines of the base's block for `"<type> <tier>"`, switched off or not.
+fn template_style(doc: &FilterDoc, key: &str) -> Result<Vec<String>> {
+    let (ty, tier) = key.split_once(' ').with_context(|| format!("style {key:?} should be \"<type> <tier>\""))?;
+    let block = doc
+        .blocks()
+        .find(|b| b.tag.as_ref().is_some_and(|t| t.ty == ty && t.tier == tier))
+        .with_context(|| format!("the base filter has no {ty}/{tier} block to copy a style from"))?;
+    Ok(block
+        .lines
+        .iter()
+        .skip(1)
+        .map(|l| l.trim_start_matches('#').trim().to_string())
+        .filter(|l| ["Set", "Play", "MinimapIcon"].iter().any(|p| l.starts_with(p)))
+        .collect())
+}
+
+fn nums(v: &[u32]) -> String {
+    v.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(" ")
+}
+
+fn style_lines(s: &Style) -> Vec<String> {
+    let mut out = Vec::new();
+    out.extend(s.size.map(|n| format!("SetFontSize {n}")));
+    out.extend(s.text.as_deref().map(|c| format!("SetTextColor {}", nums(c))));
+    out.extend(s.border.as_deref().map(|c| format!("SetBorderColor {}", nums(c))));
+    out.extend(s.background.as_deref().map(|c| format!("SetBackgroundColor {}", nums(c))));
+    out.extend(s.sound.as_deref().map(|c| format!("PlayAlertSound {}", nums(c))));
+    out.extend(s.effect.as_ref().map(|e| format!("PlayEffect {e}")));
+    out.extend(s.icon.as_ref().map(|i| format!("MinimapIcon {i}")));
+    out
+}
+
+struct Rules {
+    known: HashSet<String>,
+    skipped: BTreeSet<String>,
+    out: Vec<(Place, Block)>,
+}
+
+impl Rules {
+    /// PoE2 rejects the whole filter over an unknown item name, so those are left out and reported.
+    fn known(&mut self, names: &[String]) -> Vec<String> {
+        let mut keep = Vec::new();
+        for n in names {
+            if !self.known.contains(n) {
+                self.skipped.insert(n.clone());
+            } else if !keep.contains(n) {
+                keep.push(n.clone());
+            }
+        }
+        keep
+    }
+
+    fn show(&mut self, place: Place, comment: &str, conditions: Vec<String>, style: Vec<String>) {
+        let mut lines = vec![format!("Show {PFS_SSF} {}", comment.replace(['\r', '\n'], " "))];
+        lines.extend(conditions.into_iter().chain(style).map(|l| format!("\t{l}")));
+        self.out.push((place, Block { lines, tag: None }));
+    }
+
+    fn chance(&mut self, place: Place, label: &str, bases: &[ChanceBase], max_area: Option<u32>, style: Vec<String>) {
+        let names: Vec<String> = bases.iter().map(|b| b.base.clone()).collect();
+        let names = self.known(&names);
+        if names.is_empty() {
+            return;
+        }
+        let mut c = vec!["Mirrored False".to_string(), "Corrupted False".into(), "Rarity Normal".into()];
+        c.extend(max_area.map(|a| format!("AreaLevel <= {a}")));
+        c.push(format!("BaseType == {}", quoted(&names)));
+        self.show(place, label, c, style);
+    }
+
+    fn build(&mut self, b: &Build) -> Result<()> {
+        let mut above: Vec<String> = Vec::new();
+        for h in &b.highlight {
+            let names = match &h.bases {
+                Bases::List(v) => v.clone(),
+                Bases::Keyword(k) if k == "all-above" => above.clone(),
+                Bases::Keyword(k) => bail!("SSF build {}: bases must be a list or \"all-above\", not {k:?}", b.name),
+            };
+            above.extend(names.iter().cloned());
+            let names = self.known(&names);
+            if names.is_empty() {
+                continue;
+            }
+            let style = b.styles.get(&h.style).with_context(|| format!("SSF build {}: no style {:?}", b.name, h.style))?;
+            // Rares and craftable Normal/Magic items go in at different places.
+            let (rare, plain): (Vec<String>, Vec<String>) = h.rarity.iter().cloned().partition(|x| x == "Rare");
+            let mut parts = Vec::new();
+            if h.rarity.is_empty() {
+                parts.push((Place::Top, vec![]));
+            }
+            if !plain.is_empty() {
+                parts.push((Place::Craft, plain));
+            }
+            if !rare.is_empty() {
+                parts.push((Place::Late, rare));
+            }
+            for (place, rarity) in parts {
+                let mut c = Vec::new();
+                if place == Place::Craft {
+                    c.extend(["Mirrored False".to_string(), "Corrupted False".into()]);
+                }
+                if !rarity.is_empty() {
+                    c.push(format!("Rarity {}", rarity.join(" ")));
+                }
+                c.extend(h.min_ilvl.map(|n| format!("ItemLevel >= {n}")));
+                if !h.classes.is_empty() {
+                    c.push(format!("Class == {}", quoted(&h.classes)));
+                }
+                c.push(format!("BaseType == {}", quoted(&names)));
+                self.show(place, &format!("{}: {}", b.name, h.comment), c, style_lines(style));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn segment_of(doc: &FilterDoc, want: impl Fn(&Block) -> bool) -> Option<usize> {
+    doc.segments.iter().position(|s| matches!(s, Segment::Block(b) if want(b)))
+}
+
+/// Add the SSF layers to a rendered base. Returns the new filter and the names left out as unknown.
+pub fn apply(doc: &FilterDoc, core: &Core, build: Option<&Build>, known: &HashSet<String>) -> Result<(FilterDoc, Vec<String>)> {
+    let mut all_known = known.clone();
+    all_known.extend(doc.all_base_type_names());
+    all_known.extend(core.extra_names.iter().cloned());
+    let mut r = Rules { known: all_known, skipped: BTreeSet::new(), out: Vec::new() };
+
+    r.chance(Place::Top, "chance bases, top", &core.chance.chances, None, template_style(doc, "chancing chances")?);
+    for s in &core.supplies {
+        let names = r.known(&s.basetypes);
+        if !names.is_empty() {
+            let c = vec!["Class == \"Stackable Currency\"".to_string(), format!("BaseType == {}", quoted(&names))];
+            r.show(Place::Top, &s.comment, c, template_style(doc, &s.style)?);
+        }
+    }
+    if let Some(b) = build {
+        r.build(b)?;
+    }
+    r.chance(Place::Craft, "chance bases", &core.chance.chancea, None, template_style(doc, "chancing chancea")?);
+    let lv = &core.leveling_chance;
+    r.chance(
+        Place::Craft,
+        "chance bases for leveling uniques",
+        &lv.bases,
+        Some(lv.max_area_level),
+        template_style(doc, "chancing chanceany")?,
+    );
+    for g in &core.gear {
+        let c = vec![
+            "Mirrored False".to_string(),
+            "Corrupted False".into(),
+            format!("Rarity {}", g.rarity.join(" ")),
+            format!("ItemLevel >= {}", g.min_ilvl),
+            format!("Class == {}", quoted(&g.classes)),
+        ];
+        r.show(Place::Late, &g.comment, c, template_style(doc, &g.style)?);
+    }
+
+    let first = segment_of(doc, |_| true).context("the base filter has no rules")?;
+    let craft = segment_of(doc, |b| b.tag.as_ref().is_some_and(|t| t.ty == "endgame->normalcraft->economy"))
+        .context("the base filter has no endgame->normalcraft->economy section")?;
+    let late = segment_of(doc, |b| b.tag.as_ref().is_some_and(|t| t.ty == "hidelayer" && t.tier == "normalmagicendgame"))
+        .context("the base filter has no hidelayer/normalmagicendgame rule")?;
+
+    let mut segments = Vec::with_capacity(doc.segments.len() + r.out.len() * 2);
+    for (i, seg) in doc.segments.iter().enumerate() {
+        for (at, place) in [(first, Place::Top), (craft, Place::Craft), (late, Place::Late)] {
+            if i == at {
+                for (_, b) in r.out.iter().filter(|(p, _)| *p == place) {
+                    segments.push(Segment::Block(b.clone()));
+                    segments.push(Segment::Line(String::new()));
+                }
+            }
+        }
+        segments.push(seg.clone());
+    }
+    let mut out = doc.clone();
+    out.segments = segments;
+    Ok((out, r.skipped.into_iter().collect()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render;
+    use crate::tiering::Assignment;
+    use std::collections::HashMap;
+
+    const BASE: &str = "\
+# VERSION: 1\n\n\
+Show # $type->exotic->exceptional $tier->x\n\tSockets >= 3\n\tSetFontSize 45\n\n\
+#Show # $type->chancing $tier->chances\n#\tRarity Normal\n#\tSetFontSize 45\n#\tPlayEffect Red\n\n\
+Show # $type->chancing $tier->chancea\n\tRarity Normal\n\tBaseType == \"Heavy Belt\" \"Utility Belt\" \"Giant Maul\"\n\tSetFontSize 44\n\n\
+Show # $type->chancing $tier->chanceany\n\tBaseType == \"Linen Belt\"\n\tSetFontSize 40\n\n\
+Show # $type->endgame->normalcraft->economy $tier->group1t1\n\tBaseType == \"Warlord Cuirass\"\n\tSetFontSize 41\n\n\
+Show # $type->endgame->normalcraft->any $tier->t2onlevel\n\tBaseType == \"Gold Ring\"\n\tSetFontSize 39\n\n\
+Hide # $type->hidelayer $tier->normalmagicendgame\n\tRarity Normal Magic\n\n\
+Show # $type->currency $tier->c\n\tBaseType == \"Regal Shard\"\n\tSetFontSize 42\n\n\
+Show # $type->currency $tier->e\n\tBaseType == \"Chance Shard\"\n\tSetFontSize 40\n";
+
+    fn rendered() -> (FilterDoc, FilterDoc) {
+        let base = FilterDoc::parse(BASE);
+        let (prices, groups) = (HashMap::new(), BTreeMap::new());
+        let opts = render::RenderOptions {
+            prices: &prices,
+            group_prices: &groups,
+            ex_per_div: 0.0,
+            price_comments: false,
+            stamp: vec!["ssf".into()],
+            stacks: None,
+            import: Some("PFS_SSF_custom.filter".into()),
+        };
+        let plain = render::apply(&base, &Assignment::default(), &opts);
+        (base, plain)
+    }
+
+    #[test]
+    fn bundled_lists_parse() {
+        let core: Core = toml::from_str(DEFAULT_CORE).unwrap();
+        assert!(core.chance.chances.iter().any(|c| c.base == "Utility Belt"));
+        for (id, text) in BUNDLED_BUILDS {
+            let b: Build = toml::from_str(text).unwrap_or_else(|e| panic!("{id}: {e}"));
+            assert!(b.highlight.iter().all(|h| b.styles.contains_key(&h.style)), "{id}");
+        }
+    }
+
+    #[test]
+    fn layers_go_in_order_and_strip_cleanly() {
+        let (base, plain) = rendered();
+        let core: Core = toml::from_str(DEFAULT_CORE).unwrap();
+        let build: Build = toml::from_str(BUNDLED_BUILDS[0].1).unwrap();
+        let (out, skipped) = apply(&plain, &core, Some(&build), &HashSet::new()).unwrap();
+        render::validate(&base, &out, &[]).unwrap();
+        render::check_import(&out, Some("PFS_SSF_custom.filter")).unwrap();
+        let text = out.render();
+        assert!(!text.contains("PFS_custom.filter"));
+
+        let at = |s: &str| text.find(s).unwrap_or_else(|| panic!("missing {s}"));
+        assert!(at("pfs-ssf chance bases, top") < at("exotic->exceptional"));
+        assert!(at("exotic->exceptional") < at("pfs-ssf Titan slam: Top bases"));
+        assert!(at("pfs-ssf Titan slam: Top bases") < at("normalcraft->economy"));
+        assert!(at("normalcraft->economy") < at("pfs-ssf Titan slam: Rares"));
+        assert!(at("pfs-ssf Titan slam: Rares") < at("tier->normalmagicendgame"));
+
+        // The switched-off block's style is used, without its '#'.
+        let top = out.blocks().find(|b| b.lines[0].contains("chance bases, top")).unwrap();
+        assert_eq!(top.base_types().unwrap(), ["Utility Belt", "Heavy Belt"]);
+        assert!(top.lines.contains(&"\tPlayEffect Red".to_string()));
+        // Unknown names never reach the filter.
+        assert!(skipped.contains(&"Imperial Greathelm".to_string()));
+        assert!(!text.contains("Imperial Greathelm"));
+
+        // Stripping our own output gives the base back.
+        let mut again = FilterDoc::parse(&text);
+        again.strip_pfs_lines();
+        assert_eq!(again.render(), BASE);
+    }
+
+    #[test]
+    fn no_build_means_only_the_core_layer() {
+        let (_, plain) = rendered();
+        let core: Core = toml::from_str(DEFAULT_CORE).unwrap();
+        let (out, _) = apply(&plain, &core, None, &HashSet::new()).unwrap();
+        let text = out.render();
+        assert!(text.contains("pfs-ssf chance bases"));
+        assert!(!text.contains("Titan slam"));
+    }
+}

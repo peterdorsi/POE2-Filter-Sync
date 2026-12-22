@@ -26,6 +26,7 @@
 
   <nav id="tabs">
     <button data-tab="overview" class="active">Overview</button>
+    <button data-tab="wealth">Wealth</button>
     <button data-tab="settings">Settings</button>
     <button data-tab="tiers">Price tiers</button>
     <button data-tab="pins">Items &amp; pins</button>
@@ -55,6 +56,34 @@
         <div id="ovSummary"></div>
         <div id="ovWarnings"></div>
         <div id="ovMoves"></div>
+      </div>
+    </section>
+
+    <!-- WEALTH -->
+    <section id="tab-wealth" class="tab">
+      <div class="card">
+        <div class="row between">
+          <h2>Read your Currency tab</h2>
+          <button id="btnStash" class="ghost">Choose a picture…</button>
+          <input type="file" id="stashFile" accept="image/png,image/jpeg,image/webp" class="hidden">
+        </div>
+        <p class="muted small">Open the Currency tab in game, take a screenshot (<b>Win+Shift+S</b>, or your whole screen), then press <b>Ctrl+V</b> here. The picture is read on this computer and isn't kept.</p>
+        <div id="stashStatus" class="small" role="status"></div>
+        <div id="stashReview" class="hidden">
+          <div class="row between">
+            <div><span class="big" id="stashTotal"></span> <span class="muted" id="stashNote"></span></div>
+            <div class="row gap"><button id="btnStashDrop" class="ghost">Discard</button><button id="btnStashSave">Save</button></div>
+          </div>
+          <div id="stashWarn"></div>
+          <div class="table-wrap"><table id="stashTable" class="list"></table></div>
+          <datalist id="itemNames"></datalist>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Wealth over time</h2>
+        <div id="wealthNow"></div>
+        <div id="wealthChart" class="chart"></div>
+        <div id="wealthList"></div>
       </div>
     </section>
 
@@ -98,8 +127,21 @@
 
         <h2>Your own rules</h2>
         <label class="check"><input type="checkbox" id="sCustom"> Include my own rules from <code id="sCustomName">PFS_custom.filter</code></label>
-        <p class="muted small">Every PFS filter imports this file ahead of all its other rules, so your rules win over NeverSink's and the price tiers. Syncs never change it. After editing, type <code>/reloaditemfilter</code> in chat or press your reload key.</p>
+        <p class="muted small">Every price-tiered PFS filter imports this file ahead of all its other rules, so your rules win over NeverSink's and the price tiers. Syncs never change it. After editing, type <code>/reloaditemfilter</code> in chat or press your reload key.</p>
         <div class="row gap"><button type="button" id="btnCustom" class="ghost small">Open my rules</button></div>
+
+        <h2>SSF filter</h2>
+        <label class="check"><input type="checkbox" id="sSsf"> Also write a solo self-found filter, <code id="sSsfName">PFS_SSF.filter</code></label>
+        <p class="muted small">Uses NeverSink's own tiers instead of trade prices. Adds chance bases for uniques SSF players use, crafting supplies, and the bases for your build. It has its own rules file, so your trade rules don't apply to it.</p>
+        <div class="grid2">
+          <label>Build
+            <select id="sSsfBuild"></select>
+          </label>
+          <label>Start from
+            <select id="sSsfBase"></select>
+          </label>
+        </div>
+        <div class="row gap"><button type="button" id="btnSsfCustom" class="ghost small">Open my SSF rules</button></div>
 
         <h2>Files</h2>
         <p class="muted small">Filters are written as <code id="ovPrefix">PFS_*</code> next to your other filters. PoE2 does not reload filters by itself: after a sync, type <code>/reloaditemfilter</code> in chat or press your reload key.</p>

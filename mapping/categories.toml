@@ -2,11 +2,12 @@
 # Copy this file to %APPDATA%\pfs\categories.toml to override it.
 
 # poe.ninja PoE2 exchange categories (https://poe.ninja/docs/api, checked 2026-12-09).
-# "Ritual" is omens, "Delirium" liquid emotions, "Breach" catalysts, "Verisium" alloys.
+# "Ritual" is omens, "Delirium" liquid emotions, "Breach" catalysts, "Verisium" alloys,
+# "Forgemarks" the Conquerors of Wraeclast crafting materials.
 ninja_types = [
   "Currency", "Fragments", "Essences", "Runes", "SoulCores", "Abyss",
   "LineageSupportGems", "Idols", "Ritual", "Expedition", "Delirium", "Breach",
-  "Verisium",
+  "Verisium", "Forgemarks",
 ]
 
 # NeverSink `$type->...` groups whose price tiers are re-tiered: s, a, b, c, d, e
@@ -54,3 +55,4 @@ SoulCores = "sockets->general"
 Idols = "sockets->general"
 Runes = "sockets->general"
 Verisium = "xenotiering"
+Forgemarks = "xenotiering"

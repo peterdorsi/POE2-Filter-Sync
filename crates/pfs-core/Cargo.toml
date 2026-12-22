@@ -17,6 +17,7 @@ sha2.workspace = true
 hex.workspace = true
 chrono.workspace = true
 directories.workspace = true
+image.workspace = true
 
 [dev-dependencies]
 toml.workspace = true

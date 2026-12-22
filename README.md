@@ -22,7 +22,7 @@ poe.ninja PoE2 prices ──────►├─► tiering (thresholds, hyster
 
 - Only the **price tiers** of these NeverSink groups are touched: currency, catalysts,
   delirium emotions, essences, omens, fragments, lineage gems, socketables (runes, soul cores,
-  idols), xeno-tiering (including Verisium alloys) and uniques. Everything else is
+  idols), league crafting (Verisium alloys and Forgemarks) and uniques. Everything else is
   byte-for-byte from the base.
 - **Uniques** are tiered by base type, as NeverSink does: each base gets the price of its most
   valuable unique that isn't corrupted and has at least 5 listings. Unique tiers `t1`, `t2`, `t3`
@@ -44,7 +44,7 @@ poe.ninja PoE2 prices ──────►├─► tiering (thresholds, hyster
   - an item NeverSink rates S or A never drops below C;
   - for 48 h after a league change, items only move up;
   - if a price category fails to download, nothing is written.
-- **Your own rules:** every generated filter imports `PFS_custom.filter` from the filter folder
+- **Your own rules:** every price-tiered filter imports `PFS_custom.filter` from the filter folder
   ahead of all its other rules (`Import "PFS_custom.filter" Optional`), so rules you put there
   win over NeverSink's and the price tiers, and survive every sync. PFS creates it with a few
   commented examples and never changes it afterwards; Settings → Open my rules opens it.
@@ -92,6 +92,10 @@ The same engine as a command-line tool (`target\release\pfs.exe`):
 | `pfs upstream update` | Download a NeverSink release (latest by default). |
 | `pfs upstream status` | Show the pinned release and whether a newer one exists. |
 | `pfs upstream seed` | Use NeverSink filters already in your filter folder (works offline). |
+| `pfs wealth <image> [--save]` | Read a Currency tab screenshot and show what it is worth. |
+| `pfs ssf on [--build <id>]` | Also write the SSF filter on every sync. `pfs ssf off` stops it. |
+| `pfs ssf builds` | List build profiles. |
+| `pfs ssf show` | Print the rules the SSF filter adds. Writes nothing. |
 | `pfs config init` | Write a `config.toml` with all defaults. |
 
 ## Customising with FilterBlade
@@ -111,6 +115,38 @@ version has no GitHub release.
 - When NeverSink publishes a new release, update the upstream and re-export from FilterBlade.
   FilterBlade carries your changes forward.
 
+## SSF filter
+
+An optional extra filter for solo self-found characters, `PFS_SSF.filter`. Turn it on in Settings
+or with `pfs ssf on`. It starts from one of your bases (Semi-Strict by default) at NeverSink's own
+tiers, with no prices, and adds:
+
+- **Core rules** (`mapping/ssf/core.toml`): chance bases for uniques SSF players use, bases for
+  leveling uniques (only below area level 65) and currency shards.
+- **A build profile** (`mapping/ssf/builds/*.toml`): the bases, jewellery and runes one build
+  wants. `titan-slam` is included.
+
+NeverSink's styles for exceptional items and high-tier unidentified items still come first.
+
+Your own SSF rules go in `PFS_SSF_custom.filter`; `PFS_custom.filter` doesn't apply here. To change
+the lists, put your own `core.toml` or `builds\<id>.toml` in `%APPDATA%\pfs\ssf\`. Names that
+neither the base filter nor poe.ninja lists are left out with a warning, because PoE2 rejects a
+filter with an unknown item name. Sources: `docs/ssf-research.md`.
+
+## Wealth
+
+The Wealth page values your Currency stash tab from a screenshot. Take one of the Stash window or
+the whole screen (Win+Shift+S), then press Ctrl+V on the page. Check anything marked ⚠, then Save
+to add it to your wealth history.
+
+- The picture is read on your computer. It isn't kept or sent anywhere.
+- Most slots are known by their position; the 14 free slots at the bottom are matched against item
+  art. If you correct a name there, PFS remembers that item's picture.
+- Prices are those of the last sync. Items poe.ninja doesn't price count as nothing.
+- Only the Currency tab is supported so far.
+
+The slot finding is adapted from [PoE Wealth](https://github.com/dwea0935/PoE-Wealth) (MIT).
+
 ## Files (`%APPDATA%\pfs\`)
 
 | File | Contents |
@@ -120,8 +156,10 @@ version has no GitHub release.
 | `derived_pins.toml` | Pins kept from FilterBlade imports |
 | `categories.toml` | Optional override of `mapping/categories.toml` |
 | `stack_limits.toml` | Optional override of `mapping/stack_limits.toml` |
+| `ssf\` | Optional overrides of `mapping/ssf/` and your own build profiles |
 | `upstream.lock`, `upstream\` | The pinned NeverSink release |
 | `bases\` | Active FilterBlade bases and their history |
+| `wealth\` | Saved stash values and the item pictures you corrected |
 | `snapshots\` | Raw poe.ninja data, 14 days |
 | `cache\ninja\` | Last poe.ninja responses and their ETags, for conditional requests |
 | `backups\` | Previous `PFS_*` files |

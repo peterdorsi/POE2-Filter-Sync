@@ -350,8 +350,8 @@ pub fn check_import(out: &FilterDoc, file: Option<&str>) -> Result<()> {
 /// Sanity checks before a generated filter may replace a live one.
 pub fn validate(base: &FilterDoc, out: &FilterDoc, managed: &[String]) -> Result<()> {
     let mut errors = Vec::new();
-    let bc = base.blocks().filter(|b| !b.is_pfs_stack()).count();
-    let oc = out.blocks().filter(|b| !b.is_pfs_stack()).count();
+    let bc = base.blocks().filter(|b| !b.is_pfs_rule()).count();
+    let oc = out.blocks().filter(|b| !b.is_pfs_rule()).count();
     let stack_blocks: Vec<&Block> = out.blocks().filter(|b| b.is_pfs_stack()).collect();
     if stack_blocks.len() > 300 {
         errors.push(format!("{} stack rules (limit 300)", stack_blocks.len()));
@@ -393,7 +393,7 @@ pub fn validate(base: &FilterDoc, out: &FilterDoc, managed: &[String]) -> Result
             .iter()
             .flat_map(|s| match s {
                 Segment::Line(l) if !l.starts_with(PFS_MARK) => vec![l],
-                Segment::Block(b) if !b.is_pfs_stack() => b.lines.iter().collect(),
+                Segment::Block(b) if !b.is_pfs_rule() => b.lines.iter().collect(),
                 _ => vec![],
             })
             .map(|l| l.len() + 1)

@@ -1,7 +1,7 @@
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use pfs_core::config::{load_toml, save_toml, Categories, Config, Overrides, Paths};
-use pfs_core::{base, history, install, ninja, upstream};
+use pfs_core::{base, history, install, ninja, ssf, stash, upstream, wealth};
 use std::path::PathBuf;
 
 #[derive(Parser)]
@@ -47,6 +47,16 @@ enum Cmd {
     /// NeverSink upstream release.
     #[command(subcommand)]
     Upstream(UpCmd),
+    /// The extra filter for solo self-found characters.
+    #[command(subcommand)]
+    Ssf(SsfCmd),
+    /// Read a screenshot of the Currency stash tab and show what it is worth.
+    Wealth {
+        image: PathBuf,
+        /// Add the result to the wealth history.
+        #[arg(long)]
+        save: bool,
+    },
     /// Config file helpers.
     #[command(subcommand)]
     Config(ConfigCmd),
@@ -83,6 +93,22 @@ enum UpCmd {
         dir: Option<PathBuf>,
     },
     Status,
+}
+
+#[derive(Subcommand)]
+enum SsfCmd {
+    /// Write the SSF filter on every sync.
+    On {
+        /// Build profile id (see `pfs ssf builds`).
+        #[arg(long)]
+        build: Option<String>,
+    },
+    /// Stop writing the SSF filter.
+    Off,
+    /// List build profiles.
+    Builds,
+    /// Print the SSF rules added to the base filter. Writes nothing.
+    Show,
 }
 
 #[derive(Subcommand)]
@@ -228,6 +254,70 @@ async fn run() -> Result<()> {
                 None => println!("no upstream pinned yet"),
             },
         },
+        Cmd::Ssf(s) => match s {
+            SsfCmd::On { build } => {
+                let mut c = cfg.clone();
+                c.ssf.enabled = true;
+                if let Some(b) = build {
+                    c.ssf.build = b;
+                }
+                ssf::load_build(&paths, &c.ssf.build)?;
+                save_toml(&paths.config(), &c)?;
+                println!("SSF filter on, build {}; run `pfs sync` to write it", c.ssf.build);
+            }
+            SsfCmd::Off => {
+                let mut c = cfg.clone();
+                c.ssf.enabled = false;
+                save_toml(&paths.config(), &c)?;
+                println!("SSF filter off; the existing file stays until you delete it");
+            }
+            SsfCmd::Builds => {
+                for b in ssf::list_builds(&paths) {
+                    println!("{b}{}", if b == cfg.ssf.build { " (selected)" } else { "" });
+                }
+            }
+            SsfCmd::Show => {
+                let up = upstream::ensure(&paths, &cfg.upstream_style, &cfg.filter_dir()?).await?;
+                let known = ninja::load_latest_snapshot(&paths.snapshots_dir()).map(|s| s.item_names()).unwrap_or_default();
+                let (doc, skipped) = pfs_core::sync::build_ssf(&paths, &cfg, &up, &known)?;
+                for b in doc.blocks().filter(|b| b.is_pfs_rule()) {
+                    println!("{}\n", b.lines.join("\n"));
+                }
+                if !skipped.is_empty() {
+                    println!("left out (unknown names): {}", skipped.join(", "));
+                }
+            }
+        },
+        Cmd::Wealth { image, save } => {
+            let r = stash::read(&paths, std::fs::read(&image)?).await?;
+            let mut total = 0.0;
+            for i in &r.items {
+                let value = i.div.map(|d| d * i.qty as f64);
+                total += value.unwrap_or(0.0);
+                println!(
+                    "{:>6}{} {:<32}{} {}",
+                    i.qty,
+                    if i.qty_sure { ' ' } else { '?' },
+                    i.name.as_deref().unwrap_or("(unknown item)"),
+                    if i.name_sure { ' ' } else { '?' },
+                    value.map_or("no price".to_string(), |v| format!("{v:.3} div")),
+                );
+            }
+            println!("total {total:.2} div · {} · prices from {}", r.league, r.prices_at.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M"));
+            for w in &r.warnings {
+                println!("warning: {w}");
+            }
+            if save {
+                anyhow::ensure!(
+                    r.items.iter().all(|i| i.qty_sure && i.name_sure),
+                    "not saved: some slots are uncertain (marked ?). Check them on the app's Wealth page instead"
+                );
+                let snap = ninja::load_latest_snapshot(&paths.snapshots_dir()).ok_or_else(|| anyhow::anyhow!("no prices yet"))?;
+                let counts: Vec<(String, u32)> = r.items.iter().filter_map(|i| Some((i.name.clone()?, i.qty))).collect();
+                wealth::save(&paths, &counts, &snap)?;
+                println!("saved");
+            }
+        }
         Cmd::Config(c) => match c {
             ConfigCmd::Path => println!("{}", paths.config().display()),
             ConfigCmd::Show => println!("{}", toml_string(&cfg)?),
