@@ -554,7 +554,9 @@ function updateStash() {
     cell('each').textContent = price(p);
     cell('each').title = allUnits(p);
     cell('total').textContent = p == null ? '—' : price(p * r.qty);
-    cell('check').textContent = r.check.length ? `⚠ check ${r.check.map((c) => (c === 'qty' ? 'count' : c)).join(' and ')}` : p == null && r.name.trim() ? 'no price' : '';
+    cell('check').innerHTML = r.check.length
+      ? `⚠ ${r.name.trim() ? `check ${r.check.map((c) => (c === 'qty' ? 'count' : c)).join(' and ')} <button class="ghost small" data-ok>Looks right</button>` : 'type its name'}`
+      : p == null && r.name.trim() ? 'no price' : '';
   });
   const total = stash.rows.reduce((s, r) => s + rowValue(r), 0);
   const left = stash.rows.filter((r) => r.check.length).length;
@@ -569,15 +571,23 @@ $('stashTable').addEventListener('input', (ev) => {
   const r = stash.rows[+tr.dataset.row];
   const f = ev.target.dataset.f;
   r[f] = f === 'qty' ? Math.max(0, parseInt(ev.target.value, 10) || 0) : ev.target.value;
+  r.edited = { ...r.edited, [f]: true };
   updateStash();
 });
-// Leaving a flagged field counts as having checked it.
+// A flag goes away once the field is changed, or with its "Looks right" button.
 $('stashTable').addEventListener('focusout', (ev) => {
   const tr = ev.target.closest('[data-row]');
   if (!tr || !stash) return;
   const r = stash.rows[+tr.dataset.row];
-  if (ev.target.dataset.f === 'name' && !r.name.trim()) return;
+  if (!r.edited?.[ev.target.dataset.f] || (ev.target.dataset.f === 'name' && !r.name.trim())) return;
   r.check = r.check.filter((c) => c !== ev.target.dataset.f);
+  updateStash();
+});
+
+$('stashTable').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-ok]');
+  if (!b) return;
+  stash.rows[+b.closest('[data-row]').dataset.row].check = [];
   updateStash();
 });
 

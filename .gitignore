@@ -2,3 +2,5 @@
 **/target
 /app/src-tauri/gen
 *.tmp
+# Research data that stays on this computer
+/local/

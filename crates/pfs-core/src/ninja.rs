@@ -107,6 +107,13 @@ impl PriceSnapshot {
         self.prices.keys().chain(self.group_prices.values().flat_map(|m| m.keys())).cloned().collect()
     }
 
+    /// Types in `wanted` that this snapshot was never asked for, because an older version
+    /// of PFS fetched it. Types poe.ninja had nothing for don't count.
+    pub fn missing_types(&self, wanted: &[String]) -> Vec<String> {
+        let have: std::collections::HashSet<&str> = self.prices.values().map(|p| p.category.as_str()).collect();
+        wanted.iter().filter(|t| !have.contains(t.as_str()) && !self.empty_types.contains(t)).cloned().collect()
+    }
+
     /// None when this snapshot has no usable price for either currency.
     pub fn rates(&self) -> Option<Rates> {
         let chaos = self.prices.get("Chaos Orb").map(|p| p.div).filter(|d| *d > 0.0)?;

@@ -226,6 +226,13 @@ async fn check_upstream(app: &AppHandle) {
 
 async fn scheduler(app: AppHandle) {
     tokio::time::sleep(Duration::from_secs(15)).await;
+    // After an update that prices more item types, sync once without waiting for the interval.
+    let mut catch_up = {
+        let paths = &app.state::<AppState>().paths;
+        pfs_core::config::Categories::load(paths).is_ok_and(|c| {
+            ninja::load_latest_snapshot(&paths.snapshots_dir()).is_some_and(|s| !s.missing_types(&c.ninja_types).is_empty())
+        })
+    };
     loop {
         let st = app.state::<AppState>();
         let cfg = st.config();
@@ -238,7 +245,7 @@ async fn scheduler(app: AppHandle) {
         if failed {
             interval = interval.min(chrono::Duration::minutes(30));
         }
-        let next = last_attempt.map(|t| t + interval).unwrap_or_else(Utc::now);
+        let next = last_attempt.filter(|_| !catch_up).map(|t| t + interval).unwrap_or_else(Utc::now);
         {
             let mut s = st.status.lock().unwrap();
             s.next_at = Some(next);
@@ -252,6 +259,7 @@ async fn scheduler(app: AppHandle) {
         let wait = (next - Utc::now()).to_std().unwrap_or(Duration::ZERO);
         tokio::select! {
             _ = tokio::time::sleep(wait) => {
+                catch_up = false;
                 let _ = run_sync(&app, false).await;
                 check_upstream(&app).await;
             }

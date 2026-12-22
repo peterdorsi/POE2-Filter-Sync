@@ -31,8 +31,9 @@ const DIGIT_SURE: f32 = 0.80;
 const DIGIT_LEAD: f32 = 0.12;
 const DIGIT_REST: f32 = 0.62;
 
-/// Same for item art.
-const ART_MIN: f32 = 0.60;
+/// Same for item art. Right matches score 0.88 or more on real screenshots; the best wrong
+/// one, for an item poe.ninja doesn't list, reached 0.77. Below ART_MIN no name is offered.
+const ART_MIN: f32 = 0.78;
 const ART_SURE: f32 = 0.80;
 const ART_LEAD: f32 = 0.03;
 
@@ -390,6 +391,13 @@ pub async fn read(paths: &Paths, image: Vec<u8>) -> Result<StashRead> {
     let snap = ninja::load_latest_snapshot(&paths.snapshots_dir()).context("no prices yet: run a sync first")?;
     let slots = tokio::task::spawn_blocking(move || read_slots(&image)).await??;
     let mut warnings = Vec::new();
+    let missing = snap.missing_types(&crate::config::Categories::load(paths)?.ninja_types);
+    if !missing.is_empty() {
+        warnings.push(format!(
+            "The last sync has no {} prices yet, so some items can't be recognised. Press \"Refresh now\", then paste the screenshot again.",
+            missing.join(" or ")
+        ));
+    }
     let mut bank = ArtBank(Vec::new());
     if slots.iter().any(|s| s.name.is_none()) {
         let (mut arts, failed) = load_art(paths, &snap).await?;
