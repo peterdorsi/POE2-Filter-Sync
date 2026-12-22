@@ -187,6 +187,9 @@ their NeverSink tiers.
 
 ## Development
 
+Working on the code, by hand or with a coding agent? Start with [AGENTS.md](AGENTS.md). Build, test and release
+steps are in [docs/RUNBOOK.md](docs/RUNBOOK.md).
+
 ```powershell
 cargo test --workspace
 ```
