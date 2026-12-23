@@ -26,8 +26,13 @@ What would change the answer.
 
 ## Decisions
 
-None recorded yet. Good first candidates, each already explained elsewhere in the repo:
+- [Use poe.ninja as the only price source](2026-12-09-poe-ninja-only-price-source.md)
+- [Write filters to the local folder, not to GGG's online filters](2026-12-09-local-files-not-online-filters.md)
+- [Report FilterBlade tier differences, don't pin them](2026-12-09-filterblade-differences-not-pinned.md)
+- [Keep the player's own rules in an imported file](2026-12-10-custom-rules-through-import.md)
+- [Reload the filter with a key, never automatically](2026-12-10-reload-key-not-automatic.md)
+- [Read the stash from a screenshot the player takes](2026-12-22-read-stash-from-screenshots.md)
+
+Still to write up, already explained elsewhere in the repo:
 
 - Match uniques to base types by hand and never fetch poe.ninja's builds data ([ssf-research.md](../ssf-research.md))
-- Report FilterBlade tier differences instead of pinning them (`base.rs`)
-- Leave doubtful stash readings blank instead of guessing (`stash/mod.rs`)

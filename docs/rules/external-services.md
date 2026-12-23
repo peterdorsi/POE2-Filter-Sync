@@ -22,6 +22,7 @@ Read before adding or changing any network call. The short version is in [AGENTS
 ## Item art
 
 - Download only from the two hosts allowed in `art.rs`, accept only PNG or WebP up to 512 KB, and cache each picture.
+- poe.ninja moved most item art to its own host in December 2026, as WebP. If new art stops loading, check the host and format first.
 
 ## PoE2DB
 
