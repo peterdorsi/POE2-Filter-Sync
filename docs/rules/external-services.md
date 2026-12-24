@@ -28,6 +28,10 @@ Read before adding or changing any network call. The short version is in [AGENTS
 
 - Links only. The address is built in `links.rs` from the item name, so the UI can't open any other site.
 
+## GGG
+
+- Use only the documented API: https://www.pathofexile.com/developer/docs. GGG refuses requests for its internal website APIs, and its Terms of Use forbid reverse-engineering other endpoints. That rules out the trade site's item list, however handy it is for checking names.
+
 ## Tests
 
 Unit tests must not call the network. Test parsing and conversion on small inline samples.

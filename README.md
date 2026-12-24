@@ -29,6 +29,8 @@ poe.ninja PoE2 prices ──────►├─► tiering (thresholds, hyster
   and `hideable` count as S, A, B and C; the default lines are 5, 1 and 0.1 div. Special unique
   tiers (boss drops, multi-unique bases, corrupted) are never touched.
 - New items that poe.ninja lists but the filter doesn't know yet are added to their group.
+  A Runemastered or Runeforged base is added only if its plain version is known too, because one
+  outdated name makes PoE2 reject the whole filter. The sync shows a warning for names left out.
 - **Stacks:** a stack worth tier S or A gets that tier's style. This covers the items NeverSink
   ranks by stack size (splinters and Verisium); other currency drops one at a time. For each,
   PFS adds a `StackSize >= N` rule (N = 3, 5, 10 or 20) ahead of NeverSink's own rules for the

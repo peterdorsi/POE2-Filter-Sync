@@ -3,7 +3,7 @@
 
 use crate::parse::FilterDoc;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 pub const LADDER: [&str; 6] = ["s", "a", "b", "c", "d", "e"];
 
@@ -91,6 +91,8 @@ pub struct Assignment {
     pub state: BTreeMap<String, ItemState>,
     /// type -> ordered ladder tiers present in the reference filter
     pub ladders: BTreeMap<String, Vec<String>>,
+    /// poe.ninja names not added because PoE2 may no longer know them
+    pub left_out: Vec<String>,
 }
 
 /// Collect, for each managed type, the ladder tiers present and the names in them.
@@ -173,6 +175,16 @@ pub fn filter_safe_name(name: &str) -> bool {
         && !name.chars().any(|c| c == '"' || c.is_control())
 }
 
+/// Prefixes of the runic versions of a base, e.g. "Runemastered Reckoner Jacket".
+const VARIANT_PREFIXES: [&str; 2] = ["Runemastered ", "Runeforged "];
+
+/// Whether `name` is a runic version of a base that isn't `known`. poe.ninja can keep
+/// listing a runic base under its old name after GGG renames it, and PoE2 then rejects the
+/// whole filter. The plain base is listed far more often, so it gets the new name first.
+fn unconfirmed_variant(name: &str, known: impl Fn(&str) -> bool) -> bool {
+    VARIANT_PREFIXES.iter().find_map(|p| name.strip_prefix(p)).is_some_and(|base| !known(base))
+}
+
 pub fn assign(input: &TierInput) -> Assignment {
     let p = input.params;
     let (ladders, mut members) = ladder_membership(input.reference, input.managed);
@@ -180,17 +192,25 @@ pub fn assign(input: &TierInput) -> Assignment {
 
     // Adopt brand-new items into their category's group (upstream tier = none).
     let mut adopted: HashSet<(String, String)> = HashSet::new();
+    let mut left_out: BTreeSet<String> = BTreeSet::new();
+    let listed = |n: &str| {
+        known.contains(n) || input.prices.contains_key(n) || input.group_prices.values().any(|m| m.contains_key(n))
+    };
     let general = input.prices.iter().filter_map(|(n, pr)| input.adopt.get(&pr.category).map(|ty| (ty, n, pr)));
     let grouped = input.group_prices.iter().flat_map(|(ty, m)| m.iter().map(move |(n, pr)| (ty, n, pr)));
     for (ty, name, price) in general.chain(grouped) {
         if known.contains(name) || !ladders.contains_key(ty) || !liquid(price, p) || !filter_safe_name(name) {
             continue;
         }
+        if unconfirmed_variant(name, listed) {
+            left_out.insert(name.clone());
+            continue;
+        }
         members.entry(ty.clone()).or_default().insert(name.clone(), String::new());
         adopted.insert((ty.clone(), name.clone()));
     }
 
-    let mut out = Assignment { ladders: ladders.clone(), ..Default::default() };
+    let mut out = Assignment { ladders: ladders.clone(), left_out: left_out.into_iter().collect(), ..Default::default() };
     for (ty, names) in &members {
         let ladder = &ladders[ty];
         let empty = BTreeMap::new();
@@ -442,6 +462,40 @@ mod tests {
         assert_eq!(t["New Base"], "t1");
         assert_eq!(t["Gold Ring"], "t1");
         assert_eq!(t["Iron Ring"], "t1");
+    }
+
+    #[test]
+    fn runic_bases_need_a_known_plain_base() {
+        let d = FilterDoc::parse(concat!(
+            "Show # $type->uniques $tier->t1\n\tRarity Unique\n\tBaseType == \"Gold Ring\"\n\n",
+            "Show # $type->uniques $tier->t2\n\tRarity Unique\n\tBaseType == \"Reckoner Jacket\"\n",
+        ));
+        let mut p = params();
+        p.thresholds = [("uniques".to_string(), [("s", 5.0), ("a", 1.0)].iter().map(|(k, v)| (k.to_string(), *v)).collect())].into();
+        let up = |n: u32| Price { div: 2.0, volume: 0.0, category: "UniqueArmours".into(), listings: Some(n), source: None, icon: None };
+        let uniq: HashMap<String, Price> = [
+            ("Runemastered Torment Jacket", 8),   // renamed: nothing knows a Torment Jacket
+            ("Runemastered Reckoner Jacket", 8),  // plain base in the filter
+            ("Runeforged Marching Mace", 11),     // plain base only on poe.ninja
+            ("Marching Mace", 1),
+        ]
+        .iter()
+        .map(|(n, l)| (n.to_string(), up(*l)))
+        .collect();
+        let groups: BTreeMap<String, HashMap<String, Price>> = [("uniques".to_string(), uniq)].into();
+        let empty = BTreeMap::new();
+        // An earlier sync added the old name; it has to go, not stay because of its saved tier.
+        let prev: BTreeMap<String, ItemState> =
+            [("uniques|Runemastered Torment Jacket".to_string(), ItemState { tier: "t2".into(), pending: None })].into();
+        let a = assign(&TierInput {
+            reference: &d, managed: &["uniques".to_string()], prices: &HashMap::new(), group_prices: &groups,
+            pins: &empty, adopt: &empty, prev: &prev, params: &p,
+        });
+        let t = &a.tiers["uniques"];
+        assert!(!t.contains_key("Runemastered Torment Jacket"));
+        assert!(!a.state.contains_key("uniques|Runemastered Torment Jacket"));
+        assert!(t.contains_key("Runemastered Reckoner Jacket") && t.contains_key("Runeforged Marching Mace"));
+        assert_eq!(a.left_out, ["Runemastered Torment Jacket"]);
     }
 
     #[test]

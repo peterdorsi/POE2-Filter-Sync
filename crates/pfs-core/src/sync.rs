@@ -192,6 +192,9 @@ async fn sync_inner(paths: &Paths, opts: &SyncOptions) -> Result<SyncReport> {
         prev: &prev,
         params: &params,
     });
+    if !assignment.left_out.is_empty() {
+        warnings.push(format!("left out names PoE2 may not know: {}", assignment.left_out.join(", ")));
+    }
 
     let mut strictness = cfg.strictness.clone();
     strictness.sort();
@@ -239,7 +242,9 @@ async fn sync_inner(paths: &Paths, opts: &SyncOptions) -> Result<SyncReport> {
     // A problem with the SSF filter never holds back the price-tiered ones.
     let mut ssf_built = false;
     if cfg.ssf.enabled {
-        match build_ssf(paths, &cfg, &up, &snap.item_names()) {
+        let mut known = snap.item_names();
+        known.retain(|n| !assignment.left_out.contains(n));
+        match build_ssf(paths, &cfg, &up, &known) {
             Ok((doc, skipped)) => {
                 if !skipped.is_empty() {
                     warnings.push(format!("SSF filter: left out names PoE2 may not know: {}", skipped.join(", ")));

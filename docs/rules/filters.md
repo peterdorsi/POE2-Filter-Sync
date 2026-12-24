@@ -13,6 +13,7 @@ Read before changing parsing, tiering, rendering, installing, FilterBlade bases,
 
 - PoE2 refuses to load a filter with one unknown name. That is why names are added only when the base or poe.ninja lists them, and why SSF names that can't be confirmed are left out with a warning.
 - Names from poe.ninja go through `filter_safe_name()` before being adopted.
+- A "Runemastered" or "Runeforged" base is adopted only if the base or poe.ninja also lists its plain version. poe.ninja kept "Runemastered Torment Jacket" after GGG renamed it, which broke every trade filter on 2026-12-23. The names left out are shown as a warning.
 - An item the base keeps in a non-ladder tier, such as `exhide`, stays there. The user or NeverSink put it there on purpose.
 - An item missing from a newer base was probably renamed or removed. It is added back only if poe.ninja still lists it.
 
