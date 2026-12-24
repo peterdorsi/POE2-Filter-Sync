@@ -246,9 +246,31 @@ fn detect_poe2_stash_crop_rect(img: &RgbaImage) -> Option<(u32, u32, u32, u32)> 
     None
 }
 
+/// Height of the Stash window on a 1440p screen. The border search compares pixels a fixed
+/// distance apart, so it only works at about this size.
+const WINDOW_HEIGHT: u32 = 1040;
+
+/// The stash square in full-size pixels. Bigger cutouts are searched at 1440p size: at their
+/// own size a border is too wide for the search, which then settles on another line.
+fn find_canvas(img: &RgbaImage) -> Option<(u32, u32, u32, u32)> {
+    let (w, h) = (img.width(), img.height());
+    let full_screen = w as f32 / h.max(1) as f32 >= 1.35;
+    if full_screen || h <= WINDOW_HEIGHT * 11 / 10 {
+        return detect_poe2_stash_crop_rect(img);
+    }
+    let k = h as f32 / WINDOW_HEIGHT as f32;
+    let small_w = ((w as f32 / k).round() as u32).max(1);
+    let small = image::imageops::resize(img, small_w, WINDOW_HEIGHT, image::imageops::FilterType::Triangle);
+    let (x, y, side, _) = detect_poe2_stash_crop_rect(&small)?;
+    let up = |v: u32| (v as f32 * k).round() as u32;
+    let (x, y) = (up(x).min(w - 1), up(y).min(h - 1));
+    let side = up(side).min(w - x).min(h - y).max(1);
+    Some((x, y, side, side))
+}
+
 /// The square stash canvas of a full-screen capture or a cutout of the Stash window.
 pub(super) fn crop_canvas(img: RgbaImage) -> RgbaImage {
-    match detect_poe2_stash_crop_rect(&img) {
+    match find_canvas(&img) {
         Some((x, y, w, h)) => image::imageops::crop_imm(&img, x, y, w, h).to_image(),
         None => img,
     }
@@ -330,9 +352,9 @@ pub(super) const POE2_CURRENCY_DEDICATED_SLOTS: &[(&str, f32, f32)] = &[
     ("Greater Jeweller's Orb", 0.797, 0.049),
     ("Perfect Jeweller's Orb", 0.894, 0.049),
     ("Artificer's Orb", 0.894, 0.156),
-    ("Blacksmith's Whetstone", 0.677, 0.294),
+    ("Arcanist's Etcher", 0.677, 0.294),
     ("Armourer's Scrap", 0.785, 0.294),
-    ("Arcanist's Etcher", 0.894, 0.294),
+    ("Blacksmith's Whetstone", 0.894, 0.294),
     ("Glassblower's Bauble", 0.785, 0.402),
     ("Gemcutter's Prism", 0.894, 0.402),
     ("Scroll of Wisdom", 0.894, 0.540),
@@ -623,4 +645,38 @@ pub(super) fn is_currency_slot_occupied(patch: &RgbaImage) -> bool {
     let green_frac = hover_green_cnt as f32 / total as f32;
     let bright_frac = bright_cnt as f32 / total as f32;
     (navy_frac >= 0.06 || green_frac >= 0.06) && (bright_frac >= 0.035 || tl_white >= 2)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A dark window whose stash square (20, 167, 846) has a soft border, drawn `k` times as big.
+    /// The border is about 7 pixels wide, so the search may settle anywhere on it.
+    fn window(k: f32) -> RgbaImage {
+        RgbaImage::from_fn((879.0 * k) as u32, (1042.0 * k) as u32, |x, y| {
+            let (x, y) = (x as f32 / k, y as f32 / k);
+            let (dx, dy) = ((x - 443.0).abs(), (y - 590.0).abs());
+            let v = (60.0 - 12.0 * (dx.max(dy) - 423.0).abs()).max(0.0) as u8;
+            image::Rgba([v, v, v, 255])
+        })
+    }
+
+    #[test]
+    fn the_stash_square_is_found_at_any_size() {
+        for k in [1.0f32, 1.3, 1.5, 2.0, 3.0] {
+            let (x, y, side, _) = find_canvas(&window(k)).unwrap_or_else(|| panic!("nothing found at {k}x"));
+            for (got, want) in [(x, 20.0), (y, 167.0), (side, 846.0)] {
+                assert!((got as f32 / k - want).abs() <= 5.0, "{got} at {k}x, expected {want}x{k}");
+            }
+        }
+    }
+
+    #[test]
+    fn etchers_are_left_of_scraps_and_whetstones_right() {
+        let mut row: Vec<_> = POE2_CURRENCY_DEDICATED_SLOTS.iter().filter(|s| s.2 == 0.294).collect();
+        row.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let names: Vec<_> = row.iter().map(|s| s.0).collect();
+        assert_eq!(names, ["Arcanist's Etcher", "Armourer's Scrap", "Blacksmith's Whetstone"]);
+    }
 }
