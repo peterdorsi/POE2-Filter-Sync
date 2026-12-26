@@ -53,8 +53,8 @@ The defaults are in `Config::default()`. The README describes them, so change bo
 ## SSF filter
 
 - It uses no prices and never takes the trade filters' custom rules.
-- Rules go in at three places: `Top`, `Craft` and `Late`. The comment at the top of `ssf.rs` says why.
-- It depends on NeverSink's `endgame->normalcraft->economy` and `hidelayer/normalmagicendgame` blocks and its chancing styles. If NeverSink renames them, the build fails with a warning.
+- Rules go in at four places: `Top`, `Craft`, `Late` and `LevelingRare`. The comment at the top of `ssf.rs` says why.
+- It depends on NeverSink's `endgame->normalcraft->economy`, `hidelayer/normalmagicendgame` and `leveling->rare->weapons` blocks and its chancing styles. If NeverSink renames them, the build fails with a warning.
 - Record the source of any new item or base in [ssf-research.md](../ssf-research.md).
 
 ## Mapping data

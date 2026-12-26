@@ -1,6 +1,10 @@
 # Core SSF layer: rules every SSF character benefits from.
 # Facts and sources: docs/ssf-research.md
 
+# Real item names that neither NeverSink nor poe.ninja lists yet.
+# Greatmace: a new base in GGG's 1.0 item filter notes.
+extra_names = ["Greatmace"]
+
 # Chance targets: Normal, not corrupted, any item level. They copy the looks of
 # NeverSink's $type->chancing blocks (chances = loud, chancea = medium).
 # verified = false: poe2db had no page to check the drop source.
@@ -11,9 +15,9 @@ chances = [
   { base = "Utility Belt",        unique = "Mageblood" },
   { base = "Heavy Belt",          unique = "Headhunter" },
   { base = "Silver Charm",        unique = "The Fall of the Axe" },
-  { base = "Jade Amulet",         unique = "Defiance of Destiny" },
 ]
 chancea = [
+  { base = "Jade Amulet",         unique = "Defiance of Destiny" },
   { base = "Staunching Charm",    unique = "Sanguis Heroum" },
   { base = "Antidote Charm",      unique = "Arakaali's Gift" },
   { base = "Dousing Charm",       unique = "Beira's Anguish" },

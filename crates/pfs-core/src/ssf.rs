@@ -1,11 +1,12 @@
 //! The SSF filter: a NeverSink base at its own tiers (no prices) plus a core SSF
 //! layer and one build layer, both from TOML lists. See `docs/ssf-research.md`.
 //!
-//! Rules go in at three places, because the first matching block wins:
+//! Rules go in at four places, because the first matching block wins:
 //! - `Top`: ahead of everything (supplies, the best chance bases, socketables);
 //! - `Craft`: after NeverSink's exceptional items, ahead of its crafting bases;
 //! - `Late`: just ahead of its endgame hide layer, so NeverSink's louder styles
-//!   for high-tier unidentified items still win.
+//!   for high-tier unidentified items still win;
+//! - `LevelingRare`: just ahead of its plain leveling rules for rare weapons, for the same reason.
 
 use crate::config::Paths;
 use crate::parse::{Block, FilterDoc, Segment, PFS_SSF};
@@ -84,6 +85,21 @@ pub struct Highlight {
     pub bases: Bases,
 }
 
+/// The best bases for each stretch of area levels, while leveling.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Leveling {
+    pub comment: String,
+    pub style: String,
+    pub steps: Vec<LevelStep>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct LevelStep {
+    pub from: u32,
+    pub to: u32,
+    pub bases: Vec<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Style {
     pub text: Option<Vec<u32>>,
@@ -101,6 +117,8 @@ pub struct Build {
     #[serde(default)]
     pub highlight: Vec<Highlight>,
     #[serde(default)]
+    pub leveling: Vec<Leveling>,
+    #[serde(default)]
     pub styles: BTreeMap<String, Style>,
 }
 
@@ -109,7 +127,11 @@ enum Place {
     Top,
     Craft,
     Late,
+    LevelingRare,
 }
+
+/// NeverSink's leveling rules stop here; its endgame rules start one level up.
+const LAST_LEVELING_AREA: u32 = 64;
 
 /// The bundled core list, or `ssf\core.toml` in the data folder.
 pub fn load_core(paths: &Paths) -> Result<Core> {
@@ -267,6 +289,32 @@ impl Rules {
         }
         Ok(())
     }
+
+    /// Goes in after the chance bases, so a base worth chancing keeps that style.
+    fn leveling(&mut self, b: &Build) -> Result<()> {
+        for l in &b.leveling {
+            let style = b.styles.get(&l.style).with_context(|| format!("SSF build {}: no style {:?}", b.name, l.style))?;
+            for s in &l.steps {
+                let names = self.known(&s.bases);
+                if names.is_empty() {
+                    continue;
+                }
+                let rare = if s.to <= LAST_LEVELING_AREA { Place::LevelingRare } else { Place::Late };
+                for (place, rarity) in [(Place::Craft, "Normal Magic"), (rare, "Rare")] {
+                    let mut c = Vec::new();
+                    if place == Place::Craft {
+                        c.extend(["Mirrored False".to_string(), "Corrupted False".into()]);
+                    }
+                    c.push(format!("Rarity {rarity}"));
+                    c.push(format!("AreaLevel >= {}", s.from));
+                    c.push(format!("AreaLevel <= {}", s.to));
+                    c.push(format!("BaseType == {}", quoted(&names)));
+                    self.show(place, &format!("{}: {}", b.name, l.comment), c, style_lines(style));
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 fn segment_of(doc: &FilterDoc, want: impl Fn(&Block) -> bool) -> Option<usize> {
@@ -300,6 +348,9 @@ pub fn apply(doc: &FilterDoc, core: &Core, build: Option<&Build>, known: &HashSe
         Some(lv.max_area_level),
         template_style(doc, "chancing chanceany")?,
     );
+    if let Some(b) = build {
+        r.leveling(b)?;
+    }
     for g in &core.gear {
         let c = vec![
             "Mirrored False".to_string(),
@@ -316,10 +367,14 @@ pub fn apply(doc: &FilterDoc, core: &Core, build: Option<&Build>, known: &HashSe
         .context("the base filter has no endgame->normalcraft->economy section")?;
     let late = segment_of(doc, |b| b.tag.as_ref().is_some_and(|t| t.ty == "hidelayer" && t.tier == "normalmagicendgame"))
         .context("the base filter has no hidelayer/normalmagicendgame rule")?;
+    let leveling_rare = segment_of(doc, |b| b.tag.as_ref().is_some_and(|t| t.ty == "leveling->rare->weapons"))
+        .context("the base filter has no leveling->rare->weapons section")?;
 
     let mut segments = Vec::with_capacity(doc.segments.len() + r.out.len() * 2);
     for (i, seg) in doc.segments.iter().enumerate() {
-        for (at, place) in [(first, Place::Top), (craft, Place::Craft), (late, Place::Late)] {
+        let places =
+            [(first, Place::Top), (craft, Place::Craft), (late, Place::Late), (leveling_rare, Place::LevelingRare)];
+        for (at, place) in places {
             if i == at {
                 for (_, b) in r.out.iter().filter(|(p, _)| *p == place) {
                     segments.push(Segment::Block(b.clone()));
@@ -351,7 +406,10 @@ Show # $type->endgame->normalcraft->economy $tier->group1t1\n\tBaseType == \"War
 Show # $type->endgame->normalcraft->any $tier->t2onlevel\n\tBaseType == \"Gold Ring\"\n\tSetFontSize 39\n\n\
 Hide # $type->hidelayer $tier->normalmagicendgame\n\tRarity Normal Magic\n\n\
 Show # $type->currency $tier->c\n\tBaseType == \"Regal Shard\"\n\tSetFontSize 42\n\n\
-Show # $type->currency $tier->e\n\tBaseType == \"Chance Shard\"\n\tSetFontSize 40\n";
+Show # $type->currency $tier->e\n\tBaseType == \"Chance Shard\"\n\tSetFontSize 40\n\n\
+Show # $type->leveling->rare->universal $tier->highertier3\n\tRarity Rare\n\tSetFontSize 45\n\n\
+Show # $type->leveling->rare->weapons $tier->twohandmaces\n\tRarity Rare\n\tClass == \"Two Hand Maces\"\n\tSetFontSize 40\n\n\
+Show # $type->leveling->normalmagic->weapons $tier->x\n\tBaseType == \"Forge Maul\"\n\tSetFontSize 38\n";
 
     fn rendered() -> (FilterDoc, FilterDoc) {
         let base = FilterDoc::parse(BASE);
@@ -376,6 +434,12 @@ Show # $type->currency $tier->e\n\tBaseType == \"Chance Shard\"\n\tSetFontSize 4
         for (id, text) in BUNDLED_BUILDS {
             let b: Build = toml::from_str(text).unwrap_or_else(|e| panic!("{id}: {e}"));
             assert!(b.highlight.iter().all(|h| b.styles.contains_key(&h.style)), "{id}");
+            for l in &b.leveling {
+                assert!(b.styles.contains_key(&l.style), "{id}");
+                // No gap and no overlap between steps.
+                assert!(l.steps.iter().all(|s| s.from <= s.to && !s.bases.is_empty()), "{id}");
+                assert!(l.steps.windows(2).all(|w| w[0].to + 1 == w[1].from), "{id}");
+            }
         }
     }
 
@@ -396,6 +460,17 @@ Show # $type->currency $tier->e\n\tBaseType == \"Chance Shard\"\n\tSetFontSize 4
         assert!(at("pfs-ssf Titan slam: Top bases") < at("normalcraft->economy"));
         assert!(at("normalcraft->economy") < at("pfs-ssf Titan slam: Rares"));
         assert!(at("pfs-ssf Titan slam: Rares") < at("tier->normalmagicendgame"));
+
+        // Leveling bases: after the chance bases; rares after NeverSink's louder leveling rares.
+        assert!(at("pfs-ssf chance bases for leveling") < at("pfs-ssf Titan slam: Best two-handed mace"));
+        let forge: Vec<_> = out
+            .blocks()
+            .filter(|b| b.lines[0].contains("Best two-handed mace") && b.lines.iter().any(|l| l.contains("Forge Maul")))
+            .collect();
+        assert_eq!(forge.len(), 2);
+        assert!(forge.iter().all(|b| b.lines.contains(&"\tAreaLevel <= 15".to_string())));
+        let rare = at(&forge[1].lines.join("\n"));
+        assert!(at("rare->universal $tier->highertier3") < rare && rare < at("rare->weapons $tier->twohandmaces"));
 
         // The switched-off block's style is used, without its '#'.
         let top = out.blocks().find(|b| b.lines[0].contains("chance bases, top")).unwrap();

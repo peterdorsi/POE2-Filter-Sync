@@ -56,6 +56,23 @@ What high-level SSF Titans commonly use.
 - **Belts:** Utility (mostly Mageblood), Heavy, Plate, Ornate.
 - **Item level:** mostly 80–81. Boots are mostly 82+. Only a few items were below 75.
   - So the build layer's threshold is item level 80 for the loud style, with 75+ shown.
+- **Leveling maces:** the two-handed base with the biggest average hit at each level, from poe2db's base damage (read 2026-12-26). Slams scale with the hit, so that decides, not damage per second.
+
+  | From level | Base | Average hit | Damage per second |
+  |---|---|---|---|
+  | 4 | Oak Greathammer | 19.5 | 20.5 |
+  | 11 | Forge Maul | 26 | 28.6 |
+  | 16 | Studded Greatclub | 35 | 40.3 |
+  | 22 | Cultist Greathammer | 41.5 | 43.6 |
+  | 28 | Temple Maul | 49 | 58.8 |
+  | 33 | Leaden Greathammer | 62.5 | 68.8 |
+  | 45 | Pointed Maul | 77.5 | 85.3 |
+  | 50 | Totemic Greatclub | 83.5 | 91.9 |
+  | 54 | Greatmace | 93.5 | 102.9 |
+  | 61 | Giant Maul | 130 | 130 |
+
+  - **Left out:** Heavy Greathammer, Solemn Maul and Disintegrating Maul. poe2db still lists them, but GGG's 1.0 item filter notes ([mirror](https://pathofexile.gg/full-release-item-filter-information)) list them as removed. Also Snakewood Greathammer (level 45, average hit 81): only poe2db names it.
+  - **Greatmace** is new in those notes, so it's in `extra_names`: NeverSink 1.0.3 doesn't list it.
 
 ## 3. What NeverSink Semi-Strict already does
 - **Normal and Magic gear in maps (area level 65+) is hidden** (`hidelayer->normalmagicendgame`), apart from the bases and exceptional items that earlier rules show.

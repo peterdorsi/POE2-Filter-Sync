@@ -126,7 +126,7 @@ tiers, with no prices, and adds:
 - **Core rules** (`mapping/ssf/core.toml`): chance bases for uniques SSF players use, bases for
   leveling uniques (only below area level 65) and currency shards.
 - **A build profile** (`mapping/ssf/builds/*.toml`): the bases, jewellery and runes one build
-  wants. `titan-slam` is included.
+  wants, and the best weapon base for each area level while you level. `titan-slam` is included.
 
 NeverSink's styles for exceptional items and high-tier unidentified items still come first.
 
