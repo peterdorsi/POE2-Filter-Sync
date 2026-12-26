@@ -61,7 +61,7 @@ There is no CI. Releases so far are built by hand on Windows and published as `v
 | "no prices for <league>" | Normal early in a league. Nothing was written. |
 | "generated filter failed validation" | The message names the check. See [rules/filters.md](rules/filters.md). |
 | PoE2 refuses the filter | Usually an item name it doesn't know. Run `pfs rollback`, then find where the name came from. |
-| Settings look reset in the app | `config.toml` doesn't parse. The app shows defaults while a sync reports the error. Fix the file before saving in the app, or the defaults replace it. |
+| The app says the settings file can't be read | `config.toml` doesn't parse. The app shows defaults and won't save over the file. Fix it, then click back into the window. |
 | Items keep swapping tiers | Pin the item, or adjust thresholds or `hysteresis_margin`. |
 
 Sync history is in `changelog.md` and `history.jsonl` in the data folder.

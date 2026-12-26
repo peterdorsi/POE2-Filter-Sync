@@ -153,7 +153,7 @@ The slot finding is adapted from [PoE Wealth](https://github.com/dwea0935/PoE-We
 
 | File | Contents |
 |---|---|
-| `config.toml` | All settings, also editable in the app |
+| `config.toml` | All settings, also editable in the app. If it can't be read, the app says so and leaves it as it is |
 | `overrides.toml` | Your pins |
 | `derived_pins.toml` | Pins kept from FilterBlade imports |
 | `categories.toml` | Optional override of `mapping/categories.toml` |

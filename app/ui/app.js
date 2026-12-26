@@ -200,6 +200,7 @@ function renderUnits() {
 }
 
 function renderAll() {
+  renderConfigError();
   renderUnits();
   renderStatus(state.status, state.status_line);
   renderOverview();
@@ -209,6 +210,25 @@ function renderAll() {
   renderBases();
   renderHistory();
 }
+
+// While config.toml can't be read the forms show defaults, so nothing on them
+// can be saved. Only renderAll() turns saving back on, with the form refilled.
+function renderConfigError() {
+  const e = state.config_error;
+  $('configError').textContent = e ? `${e}\n\nUntil then the settings shown are the defaults, and they can't be saved.` : '';
+  $('configError').classList.toggle('hidden', !e);
+  [document.querySelector('#settingsForm button[type="submit"]'), $('btnThrSave'), $('btnThrReset'), $('ovPaused')]
+    .forEach((x) => { x.disabled = !!e; });
+}
+
+// Takes a new state, redrawing the forms only when the settings file broke or was fixed.
+function takeState(s) {
+  const changed = s.config_error !== state.config_error;
+  state = s;
+  if (changed) renderAll();
+}
+
+window.addEventListener('focus', () => state && invoke('get_state').then(takeState));
 
 function renderStatus(s, line) {
   $('statusLine').textContent = line || '';
@@ -755,7 +775,7 @@ T.event.listen('status', (ev) => {
   if (!state) return;
   state.status = ev.payload;
   renderStatus(ev.payload, null);
-  invoke('get_state').then((s) => { state = s; $('statusLine').textContent = s.status_line; renderUnits(); renderOverview(); renderHistory(); });
+  invoke('get_state').then((s) => { takeState(s); $('statusLine').textContent = s.status_line; renderUnits(); renderOverview(); renderHistory(); });
 });
 
 setInterval(() => state && renderStatus(state.status, state.status_line), 30000);
