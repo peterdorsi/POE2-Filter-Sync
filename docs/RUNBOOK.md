@@ -15,7 +15,7 @@ cargo test -p pfs-core -p pfs-cli   # any platform
 cargo test --workspace              # Windows
 ```
 
-`crates/pfs-core/tests/real_filters.rs` runs on real NeverSink filters and **passes without testing anything if it finds none**. Outside a PC with the game set up, fetch some into a folder outside this repo:
+`crates/pfs-core/tests/real_filters.rs` runs on real NeverSink filters and **fails if it finds none**. It looks in `PFS_TEST_FILTER_DIR`, or the PoE2 filter folder if that isn't set. Outside a PC with the game set up, fetch some into a folder outside this repo:
 
 ```sh
 git clone --depth 1 https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2 ../neversink
@@ -23,6 +23,8 @@ PFS_TEST_FILTER_DIR=../../../neversink cargo test -p pfs-core --test real_filter
 ```
 
 Cargo runs a crate's tests from the crate's own folder, which is why that path goes up three levels. An absolute path is safer. In PowerShell, set it first: `$env:PFS_TEST_FILTER_DIR = "C:\path\to\neversink"`.
+
+Cargo stops at the first test program that fails. To run the other tests on a machine without filters, add `--no-fail-fast`; the two real-filter tests will still be reported as failed.
 
 ## Try a sync without touching real files
 

@@ -1,5 +1,6 @@
 //! Tests against real NeverSink PoE2 filters. They run on whatever NeverSink files are in
-//! the PoE2 filter folder (or `PFS_TEST_FILTER_DIR`) and are skipped when there are none.
+//! the PoE2 filter folder (or `PFS_TEST_FILTER_DIR`) and fail when there are none, so a run
+//! that checked nothing can't look like a pass.
 
 use pfs_core::config::{Categories, Config, DEFAULT_CATEGORIES};
 use pfs_core::parse::FilterDoc;
@@ -9,10 +10,16 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 fn filter_files() -> Vec<PathBuf> {
-    let dir = std::env::var("PFS_TEST_FILTER_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| Config::default().filter_dir().unwrap_or_default());
-    let mut v: Vec<PathBuf> = std::fs::read_dir(&dir)
+    let (dir, source) = match std::env::var_os("PFS_TEST_FILTER_DIR") {
+        Some(d) => (PathBuf::from(d), "set by PFS_TEST_FILTER_DIR"),
+        None => (
+            Config::default().filter_dir().unwrap_or_else(|_| PathBuf::from("Documents/My Games/Path of Exile 2")),
+            "the PoE2 filter folder, because PFS_TEST_FILTER_DIR isn't set",
+        ),
+    };
+    let entries = std::fs::read_dir(&dir);
+    let read_error = entries.as_ref().err().map(|e| format!(" The folder couldn't be read: {e}."));
+    let mut v: Vec<PathBuf> = entries
         .map(|rd| {
             rd.flatten()
                 .map(|e| e.path())
@@ -23,6 +30,13 @@ fn filter_files() -> Vec<PathBuf> {
                 .collect()
         })
         .unwrap_or_default();
+    assert!(
+        !v.is_empty(),
+        "No NeverSink filters in \"{}\" ({source}).{} Nothing was tested. Set PFS_TEST_FILTER_DIR to a folder \
+         that holds them; docs/RUNBOOK.md shows how to download them.",
+        dir.display(),
+        read_error.unwrap_or_default()
+    );
     v.sort();
     v
 }
@@ -33,12 +47,7 @@ fn cats() -> Categories {
 
 #[test]
 fn round_trip_is_byte_identical() {
-    let files = filter_files();
-    if files.is_empty() {
-        eprintln!("no NeverSink filters found; skipping");
-        return;
-    }
-    for f in files {
+    for f in filter_files() {
         let text = std::fs::read_to_string(&f).unwrap();
         let doc = FilterDoc::parse(&text);
         assert_eq!(doc.render(), text, "round trip differs for {}", f.display());
@@ -49,9 +58,6 @@ fn round_trip_is_byte_identical() {
 #[test]
 fn managed_types_exist_and_retier_validates() {
     let files = filter_files();
-    if files.is_empty() {
-        return;
-    }
     let c = cats();
     for f in files {
         let doc = FilterDoc::parse(&std::fs::read_to_string(&f).unwrap());
