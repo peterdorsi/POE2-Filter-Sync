@@ -197,4 +197,5 @@ cargo test --workspace
 ```
 
 The tests also round-trip every NeverSink filter in your PoE2 filter folder byte for byte. Point
-`PFS_TEST_FILTER_DIR` elsewhere to use another folder.
+`PFS_TEST_FILTER_DIR` elsewhere to use another folder. These tests fail if the folder holds no
+NeverSink filters; [docs/RUNBOOK.md](docs/RUNBOOK.md) shows how to download some.

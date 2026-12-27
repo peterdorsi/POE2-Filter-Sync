@@ -71,7 +71,7 @@ Also useful:
 
 - Core and CLI tests, any platform: `cargo test -p pfs-core -p pfs-cli`
 - Everything, Windows only: `cargo test --workspace`
-- **Tests on real NeverSink filters skip silently when none are found.** Set `PFS_TEST_FILTER_DIR` before trusting a pass on parsing, tiering or rendering changes. See [docs/RUNBOOK.md](docs/RUNBOOK.md).
+- **Tests on real NeverSink filters fail when none are found.** Set `PFS_TEST_FILTER_DIR` to a folder that holds them. See [docs/RUNBOOK.md](docs/RUNBOOK.md).
 - There is no CI, so say in the PR what you ran, on which platform, and what you could not check.
 
 ## Tasks
