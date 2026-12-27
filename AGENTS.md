@@ -37,7 +37,7 @@ Also useful:
 ## Protect the user's files
 
 - **Set `PFS_HOME` to a scratch folder and `filter_dir` to a scratch folder** before running `pfs` or the app. Without both, a run touches the real settings in `%APPDATA%\pfs` and the real PoE2 filter folder. Steps: [docs/RUNBOOK.md](docs/RUNBOOK.md).
-- `pfs diff` never writes filters, but it still writes to `PFS_HOME`: it can download NeverSink and import dropped FilterBlade files.
+- `pfs diff` never writes filters or imports FilterBlade files, but it still writes to `PFS_HOME`: it can download NeverSink and updates the price cache.
 - Never overwrite `<prefix>_custom.filter` or `<prefix>_SSF_custom.filter`. They hold the player's own rules.
 - Write generated files and settings with `write_atomic()`, and install filters through `install::install()`, which makes the backup.
 

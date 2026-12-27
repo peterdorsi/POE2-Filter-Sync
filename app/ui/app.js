@@ -263,7 +263,7 @@ function renderOverview() {
     $('ovMovesTitle').textContent = last ? `Latest sync: ${last.moves.length} changes` : 'Latest tier changes';
     $('ovWarnings').innerHTML = last ? (last.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('') : '';
     $('ovSummary').innerHTML = last ? summaryBox(last.summary, last.rates) : '';
-    $('ovMoves').innerHTML = last ? movesTable(last.moves, last.rates) : '<div class="empty">No sync yet. Press “Refresh now”, or “Preview changes” to see what would change without writing anything.</div>';
+    $('ovMoves').innerHTML = last ? movesTable(last.moves, last.rates) : '<div class="empty">No sync yet. Press “Refresh now”, or “Preview changes” to see what would change without touching your filters.</div>';
   }
   hydrateArt($('ovMoves'));
 }

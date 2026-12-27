@@ -8,7 +8,7 @@ How the code works today. User-facing behaviour is in the [README](../README.md)
 
 1. Load `config.toml`, the category mapping, pins and the last tier state.
 2. `upstream::ensure()` loads the pinned NeverSink release. With none pinned, it downloads the latest, or falls back to NeverSink files already in the filter folder.
-3. `base::import_dropped()` imports new FilterBlade exports from `bases\filterblade\`.
+3. `base::check_dropped()` imports new FilterBlade exports from `bases\filterblade\`. In a dry run it only warns that they are waiting.
 4. `ninja::fetch_prices()` fetches every category. Any failure stops the sync.
 5. `tiering::assign()` decides one tier per item. It uses the lowest strictness level as its reference, so all levels agree.
 6. For each strictness level: `render::apply()` builds the filter from its base, then `render::validate()` and `check_import()` check it.
@@ -16,7 +16,12 @@ How the code works today. User-facing behaviour is in the [README](../README.md)
 8. `install::install()` backs up the current files, then replaces them.
 9. State, history and changelog are saved.
 
-With `dry_run`, steps 8 and 9 and the price snapshot are skipped. Steps 2 and 3 still write to the data folder.
+With `dry_run`, step 3 imports nothing, and steps 8, 9 and the price snapshot are skipped. A dry run can still write to the data folder:
+
+- the data folder itself, if it doesn't exist
+- `upstream\` and `upstream.lock` (step 2), only when no release is pinned or its files are missing
+- `cache\ninja\` (step 4)
+- `cache\art\`, written by the app when it draws the preview table
 
 ## Core modules (`crates/pfs-core/src/`)
 

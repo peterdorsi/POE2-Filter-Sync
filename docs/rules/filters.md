@@ -48,6 +48,7 @@ The defaults are in `Config::default()`. The README describes them, so change bo
 ## FilterBlade bases
 
 - Tier differences are reported, not pinned, unless the user asks. FilterBlade exports often carry its own economy tiering.
+- A dry run never imports a dropped export, because an import replaces the base and clears kept pins.
 - Compare an export against the NeverSink release it was built on, not the pinned one.
 
 ## SSF filter
