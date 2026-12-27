@@ -73,6 +73,16 @@ What high-level SSF Titans commonly use.
 
   - **Left out:** Heavy Greathammer, Solemn Maul and Disintegrating Maul. poe2db still lists them, but GGG's 1.0 item filter notes ([mirror](https://pathofexile.gg/full-release-item-filter-information)) list them as removed. Also Snakewood Greathammer (level 45, average hit 81): only poe2db names it.
   - **Greatmace** is new in those notes, so it's in `extra_names`: NeverSink 1.0.3 doesn't list it.
+- **Leveling armour:** the pure armour base with the most armour at each level, from poe2db (read 2026-12-26). The number is the level it starts at.
+  - **Body:** Fur Plate 4, Iron Cuirass 11, Raider Plate 16, Maraketh Cuirass 20, Steel Plate 27, Full Plate 33, Vaal Cuirass 37, Juggernaut Plate 45, Chieftain Cuirass 50, Colosseum Plate 54, Champion Cuirass 58, Glorious Plate 61.
+  - **Helmet:** Soldier 12, Wrapped 16, Spired 27, Elite 33, Warrior 36, Commander 45, Fierce 51, Sentinel 54, Goliath 58, Guardian 61 (all Greathelm).
+  - **Gloves:** Riveted 11, Tempered 16, Bolstered 27, Moulded 33, Detailed 45, Titan 54, Destroyer 61 (all Mitts).
+  - **Boots:** Iron 11, Bronze 16, Trimmed 27, Stone 33, Reefsteel 45, Monument 54, Totemic 61 (all Greaves).
+  - **In `extra_names`,** because NeverSink 1.0.3 doesn't list them: Colosseum Plate (new in GGG's notes), Juggernaut Plate and Commander Greathelm. All three are also in [Screamheart's SSF filter](https://pathofexile2.com/item-filter/QZZRA1uZ) for 1.0.1, published on GGG's site.
+  - **Left out:** the bases GGG's notes list as removed (Elegant Plate, Heavy Plate, Stone Cuirass, Elegant and Noble Greathelm, Ancient and Feathered Mitts, Elegant and Carved Greaves). Also names that only poe2db lists: Barbarian Plate, Rugged Cuirass, Sandsworn Cuirass, Corroded, Mercenary and Homeguard Greathelm, Plated and Elegant Mitts, Plated and Lionheart Greaves.
+- **Magic boots, area 33-64:** movement speed rolls reach 20% at level 33 and 25% at 46 ([Maxroll](https://maxroll.gg/poe2/getting-started/comprehensive-league-start-leveling-guide)), but NeverSink stops highlighting Magic boots at area 32.
+- **Faded rares, area 16-64:** the idea and the starting level come from Screamheart's filter. Shields, one-hand maces and talismans aren't faded, because some Titans use them.
+- **Ultimate Flasks, area 65-74:** NeverSink has a rule for them (`endgame->flasks earlymappinglifemana`, area 65-67), but Semi-Strict switches it off. Area 74 is a tier 10 map; that limit is our choice.
 
 ## 3. What NeverSink Semi-Strict already does
 - **Normal and Magic gear in maps (area level 65+) is hidden** (`hidelayer->normalmagicendgame`), apart from the bases and exceptional items that earlier rules show.

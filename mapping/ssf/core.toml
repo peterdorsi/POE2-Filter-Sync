@@ -2,8 +2,9 @@
 # Facts and sources: docs/ssf-research.md
 
 # Real item names that neither NeverSink nor poe.ninja lists yet.
-# Greatmace: a new base in GGG's 1.0 item filter notes.
-extra_names = ["Greatmace"]
+# Greatmace and Colosseum Plate: new bases in GGG's 1.0 item filter notes.
+# Juggernaut Plate and Commander Greathelm: see docs/ssf-research.md, section 2.
+extra_names = ["Greatmace", "Colosseum Plate", "Juggernaut Plate", "Commander Greathelm"]
 
 # Chance targets: Normal, not corrupted, any item level. They copy the looks of
 # NeverSink's $type->chancing blocks (chances = loud, chancea = medium).
@@ -74,3 +75,22 @@ classes = ["Rings", "Amulets", "Belts"]
 rarity = ["Normal", "Magic"]
 min_ilvl = 75
 style = "endgame->normalcraft->any t2onlevel"
+
+# NeverSink stops highlighting Magic boots at area level 32, just before the 20%
+# (level 33) and 25% (level 46) movement speed rolls start.
+[[gear]]
+comment = "Magic boots, for movement speed"
+classes = ["Boots"]
+rarity = ["Magic"]
+min_area_level = 33
+max_area_level = 64
+style = "leveling->normalmagicremarkable earlyboots"
+
+# Semi-Strict hides these in maps below item level 83. Shown up to tier 10 maps.
+[[gear]]
+comment = "Ultimate Flasks for early maps"
+bases = ["Ultimate Life Flask", "Ultimate Mana Flask"]
+rarity = ["Normal", "Magic"]
+min_area_level = 65
+max_area_level = 74
+style = "endgame->flasks earlymappinglifemana"

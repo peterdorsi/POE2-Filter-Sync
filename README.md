@@ -124,9 +124,11 @@ or with `pfs ssf on`. It starts from one of your bases (Semi-Strict by default) 
 tiers, with no prices, and adds:
 
 - **Core rules** (`mapping/ssf/core.toml`): chance bases for uniques SSF players use, bases for
-  leveling uniques (only below area level 65) and currency shards.
+  leveling uniques (only below area level 65), currency shards, Magic boots later in the campaign
+  and Ultimate Flasks in early maps.
 - **A build profile** (`mapping/ssf/builds/*.toml`): the bases, jewellery and runes one build
-  wants, and the best weapon base for each area level while you level. `titan-slam` is included.
+  wants, and the best weapon and armour bases for each area level while you level. It can also fade
+  (never hide) rares the build can't use during the campaign. `titan-slam` is included.
 
 NeverSink's styles for exceptional items and high-tier unidentified items still come first.
 

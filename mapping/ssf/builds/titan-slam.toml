@@ -84,6 +84,90 @@ steps = [
   { from = 65, to = 79, bases = ["Giant Maul"] },
 ]
 
+# The pure armour base with the most armour at each area level, until maps.
+# Source: docs/ssf-research.md, section 2.
+[[leveling]]
+comment = "Best body armour for this level"
+style = "build-armour"
+steps = [
+  { from = 4, to = 10, bases = ["Fur Plate"] },
+  { from = 11, to = 15, bases = ["Iron Cuirass"] },
+  { from = 16, to = 19, bases = ["Raider Plate"] },
+  { from = 20, to = 26, bases = ["Maraketh Cuirass"] },
+  { from = 27, to = 32, bases = ["Steel Plate"] },
+  { from = 33, to = 36, bases = ["Full Plate"] },
+  { from = 37, to = 44, bases = ["Vaal Cuirass"] },
+  { from = 45, to = 49, bases = ["Juggernaut Plate"] },
+  { from = 50, to = 53, bases = ["Chieftain Cuirass"] },
+  { from = 54, to = 57, bases = ["Colosseum Plate"] },
+  { from = 58, to = 60, bases = ["Champion Cuirass"] },
+  { from = 61, to = 64, bases = ["Glorious Plate"] },
+]
+
+[[leveling]]
+comment = "Best helmet for this level"
+style = "build-armour"
+steps = [
+  { from = 12, to = 15, bases = ["Soldier Greathelm"] },
+  { from = 16, to = 26, bases = ["Wrapped Greathelm"] },
+  { from = 27, to = 32, bases = ["Spired Greathelm"] },
+  { from = 33, to = 35, bases = ["Elite Greathelm"] },
+  { from = 36, to = 44, bases = ["Warrior Greathelm"] },
+  { from = 45, to = 50, bases = ["Commander Greathelm"] },
+  { from = 51, to = 53, bases = ["Fierce Greathelm"] },
+  { from = 54, to = 57, bases = ["Sentinel Greathelm"] },
+  { from = 58, to = 60, bases = ["Goliath Greathelm"] },
+  { from = 61, to = 64, bases = ["Guardian Greathelm"] },
+]
+
+[[leveling]]
+comment = "Best gloves for this level"
+style = "build-armour"
+steps = [
+  { from = 11, to = 15, bases = ["Riveted Mitts"] },
+  { from = 16, to = 26, bases = ["Tempered Mitts"] },
+  { from = 27, to = 32, bases = ["Bolstered Mitts"] },
+  { from = 33, to = 44, bases = ["Moulded Mitts"] },
+  { from = 45, to = 53, bases = ["Detailed Mitts"] },
+  { from = 54, to = 60, bases = ["Titan Mitts"] },
+  { from = 61, to = 64, bases = ["Destroyer Mitts"] },
+]
+
+[[leveling]]
+comment = "Best boots for this level"
+style = "build-armour"
+steps = [
+  { from = 11, to = 15, bases = ["Iron Greaves"] },
+  { from = 16, to = 26, bases = ["Bronze Greaves"] },
+  { from = 27, to = 32, bases = ["Trimmed Greaves"] },
+  { from = 33, to = 44, bases = ["Stone Greaves"] },
+  { from = 45, to = 53, bases = ["Reefsteel Greaves"] },
+  { from = 54, to = 60, bases = ["Monument Greaves"] },
+  { from = 61, to = 64, bases = ["Totemic Greaves"] },
+]
+
+# Rares a slam Titan can't use, from Act 2 to the end of the campaign: smaller and
+# dimmer, never hidden. Not faded: maces, shields (some Titans use one), talismans
+# (a leveling guide uses one) and armour hybrids. High-tier unidentified rares keep
+# NeverSink's loud styles.
+[[fade]]
+comment = "Rare weapons a slam Titan can't use"
+style = "build-faded"
+from = 16
+to = 64
+classes = [
+  "Bows", "Quivers", "Crossbows", "Spears", "Quarterstaves", "Daggers", "Traps",
+  "One Hand Swords", "Two Hand Swords", "Wands", "Staves", "Sceptres", "Foci", "Bucklers",
+]
+
+[[fade]]
+comment = "Rare armour without armour value"
+style = "build-faded"
+from = 16
+to = 64
+without_armour = true
+classes = ["Body Armours", "Helmets", "Gloves", "Boots"]
+
 # Styles: loud red-on-white for top bases (same look as your trade highlights),
 # orange for alternatives, plain border for rares.
 [styles.build-top]
@@ -102,6 +186,19 @@ background = [40, 20, 0, 255]
 size = 40
 icon = "1 Orange Diamond"
 effect = "Orange Temp"
+
+# Leveling armour: like build-alt, without its icon and beam, because it drops often.
+[styles.build-armour]
+text = [255, 140, 0, 255]
+border = [255, 140, 0, 255]
+background = [40, 20, 0, 255]
+size = 40
+
+[styles.build-faded]
+text = [200, 170, 95, 200]
+border = [0, 0, 0, 0]
+background = [0, 0, 0, 130]
+size = 30
 
 [styles.build-rare]
 border = [255, 140, 0, 255]
