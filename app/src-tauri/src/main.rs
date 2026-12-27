@@ -75,8 +75,13 @@ impl AppState {
             pause_item: Mutex::new(None),
         }
     }
+    /// For anything that writes files: fails when `config.toml` can't be read.
+    fn load_config(&self) -> Result<Config, String> {
+        Config::load(&self.paths).map_err(err)
+    }
+    /// For display and timing only: defaults stand in when the file can't be read.
     fn config(&self) -> Config {
-        load_toml(&self.paths.config()).unwrap_or_default()
+        Config::load(&self.paths).unwrap_or_default()
     }
 }
 
@@ -273,6 +278,8 @@ async fn scheduler(app: AppHandle) {
 #[derive(Serialize)]
 struct UiState {
     config: Config,
+    /// Why `config.toml` can't be read. `config` then holds defaults.
+    config_error: Option<String>,
     defaults: Config,
     pins: BTreeMap<String, String>,
     derived_pins: BTreeMap<String, String>,
@@ -298,13 +305,17 @@ struct UiState {
 #[tauri::command]
 fn get_state(app: AppHandle) -> Result<UiState, String> {
     let st = app.state::<AppState>();
-    let config = st.config();
+    let (config, config_error) = match st.load_config() {
+        Ok(c) => (c, None),
+        Err(e) => (Config::default(), Some(e)),
+    };
     let overrides: Overrides = load_toml(&st.paths.overrides()).map_err(err)?;
     let derived: DerivedPins = load_toml(&st.paths.derived_pins()).map_err(err)?;
     let status = st.status.lock().unwrap().clone();
     Ok(UiState {
         filter_dir: config.filter_dir().map(|p| p.display().to_string()).unwrap_or_default(),
         config,
+        config_error,
         defaults: Config::default(),
         pins: overrides.pins,
         derived_pins: derived.merged(),
@@ -333,7 +344,7 @@ fn get_state(app: AppHandle) -> Result<UiState, String> {
 fn save_config(app: AppHandle, config: Config) -> Result<(), String> {
     reload::check_key(&config.reload_hotkey)?;
     let st = app.state::<AppState>();
-    save_toml(&st.paths.config(), &config).map_err(err)?;
+    config.save(&st.paths).map_err(err)?;
     let al = app.autolaunch();
     let on = al.is_enabled().unwrap_or(false);
     if config.start_at_login && !on {
@@ -368,7 +379,7 @@ async fn sync_now(app: AppHandle, dry_run: bool) -> Result<SyncReport, String> {
 #[tauri::command]
 fn rollback(app: AppHandle, n: usize) -> Result<Vec<String>, String> {
     let st = app.state::<AppState>();
-    let dir = st.config().filter_dir().map_err(err)?;
+    let dir = st.load_config()?.filter_dir().map_err(err)?;
     Ok(install::rollback(&st.paths, &dir, n).map_err(err)?.into_iter().map(|p| p.display().to_string()).collect())
 }
 
@@ -383,7 +394,7 @@ async fn import_base(app: AppHandle, strictness: Option<u8>, keep_pins: bool) ->
     let Some(file) = picked else { return Ok(None) };
     let path = file.into_path().map_err(err)?;
     let st = app.state::<AppState>();
-    let cfg = st.config();
+    let cfg = st.load_config()?;
     let up = upstream::ensure(&st.paths, &cfg.upstream_style, &cfg.filter_dir().map_err(err)?).await.map_err(err)?;
     let cats = Categories::load(&st.paths).map_err(err)?;
     base::import(&st.paths, &path, strictness, keep_pins, &up, &cats).await.map(Some).map_err(err)
@@ -585,7 +596,7 @@ async fn upstream_check(app: AppHandle) -> Result<UpstreamInfo, String> {
 #[tauri::command]
 async fn upstream_update(app: AppHandle) -> Result<UpstreamLock, String> {
     let st = app.state::<AppState>();
-    let cfg = st.config();
+    let cfg = st.load_config()?;
     let tag = upstream::latest_release().await.map_err(err)?.tag_name;
     let style = upstream::resolve_style(&cfg.upstream_style, &cfg.filter_dir().map_err(err)?);
     upstream::download(&st.paths, &tag, &style).await.map_err(err)
@@ -595,7 +606,7 @@ async fn upstream_update(app: AppHandle) -> Result<UpstreamLock, String> {
 fn open_path(app: AppHandle, which: String) -> Result<(), String> {
     let st = app.state::<AppState>();
     if which == "custom" || which == "ssf_custom" {
-        let cfg = st.config();
+        let cfg = st.load_config()?;
         let dir = cfg.filter_dir().map_err(err)?;
         let p = if which == "custom" {
             install::ensure_custom_rules(&dir, &cfg.output_prefix)
@@ -612,7 +623,7 @@ fn open_path(app: AppHandle, which: String) -> Result<(), String> {
             .map_err(err);
     }
     let p = match which.as_str() {
-        "filters" => st.config().filter_dir().map_err(err)?,
+        "filters" => st.load_config()?.filter_dir().map_err(err)?,
         "changelog" => st.paths.changelog(),
         _ => st.paths.root.clone(),
     };
@@ -668,7 +679,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             }
             "open" => show_main(app),
             "folder" => {
-                let _ = open_path(app.clone(), "filters".into());
+                if let Err(e) = open_path(app.clone(), "filters".into()) {
+                    toast(app, "Can't open the filter folder", &e);
+                }
             }
             "rollback" => match rollback(app.clone(), 1) {
                 Ok(files) => toast(app, "Rolled back", &format!("Restored {} filter files from before the last sync.", files.len())),
@@ -676,9 +689,15 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             },
             "pause" => {
                 let st = app.state::<AppState>();
-                let mut cfg = st.config();
-                cfg.paused = !cfg.paused;
-                let _ = save_config(app.clone(), cfg);
+                let saved = st.load_config().and_then(|mut cfg| {
+                    cfg.paused = !cfg.paused;
+                    save_config(app.clone(), cfg)
+                });
+                if let Err(e) = saved {
+                    toast(app, "Couldn't change pause", &e);
+                    // The menu ticks itself on click; put it back.
+                    refresh_tray(app);
+                }
             }
             "quit" => app.exit(0),
             _ => {}
@@ -733,12 +752,15 @@ fn main() {
             let first_run = !st.paths.config().exists();
             if first_run {
                 let cfg = Config::default();
-                let _ = save_toml(&st.paths.config(), &cfg);
+                let _ = cfg.save(&st.paths);
                 if cfg.start_at_login {
                     let _ = handle.autolaunch().enable();
                 }
             }
             build_tray(&handle)?;
+            if let Err(e) = st.load_config() {
+                toast(&handle, "Settings file can't be read", &e);
+            }
             if first_run || !minimized {
                 show_main(&handle);
             }

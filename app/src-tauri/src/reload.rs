@@ -5,6 +5,7 @@
 //! in front, so it stays free for every other program.
 
 use crate::AppState;
+use pfs_core::config::Config;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
@@ -26,8 +27,11 @@ pub async fn watch(app: AppHandle) {
     let mut key = String::new();
     for tick in 0u64.. {
         // The setting is re-read every few seconds, not on every check.
+        // An unreadable file keeps the last key, so a typo can't turn on the default one.
         if tick % 10 == 0 {
-            key = app.state::<AppState>().config().reload_hotkey.trim().to_string();
+            if let Ok(cfg) = Config::load(&app.state::<AppState>().paths) {
+                key = cfg.reload_hotkey.trim().to_string();
+            }
         }
         let want = if !key.is_empty() && game_in_front() { key.parse::<Shortcut>().ok() } else { None };
         if want != held {

@@ -7,6 +7,7 @@ Read before changing the tray app, its UI, the reload key or stash reading. The 
 - A command is a thin wrapper over `pfs-core` that returns `Result<_, String>`, with errors formatted by `err()`.
 - Register a new command in `generate_handler!` in `main()`.
 - The window has only `core:default` permission. File, browser and dialog access goes through Rust commands with fixed targets, never a path or URL from the UI.
+- Read settings with `load_config()` in anything that writes files, and save with `Config::save()`. `config()` falls back to defaults, so it is for display and timing only.
 - Only one sync runs at a time, guarded by `AppState::syncing`. Call `run_sync()`, not `pfs_core::sync()`.
 - Don't hold a `status` lock across an `.await`.
 - Closing the window hides it. The app quits from the tray menu.

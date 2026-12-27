@@ -111,6 +111,7 @@ tr:hover td { background: var(--panel-2); }
 
 .banner { border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
 .banner.error { background: var(--err-soft); color: var(--err); border: 1px solid color-mix(in srgb, var(--err) 30%, transparent); }
+#configError { white-space: pre-wrap; }
 .warn { color: var(--warn); margin: 4px 0; font-size: 13px; }
 
 .summary { background: rgba(127, 127, 127, .08); border-radius: 8px; padding: 10px 12px; margin: 10px 0; }

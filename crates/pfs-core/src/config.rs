@@ -162,6 +162,27 @@ impl Default for Config {
 }
 
 impl Config {
+    /// The settings in `config.toml`. Defaults only when there is no file: a
+    /// file that can't be read is an error, so defaults never stand in for it.
+    pub fn load(paths: &Paths) -> Result<Config> {
+        let p = paths.config();
+        let read = || -> Result<Config> {
+            match std::fs::read_to_string(&p) {
+                Ok(text) => Ok(toml::from_str(&text)?),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
+                Err(e) => Err(e.into()),
+            }
+        };
+        read().with_context(|| format!("Your settings file can't be read. Fix {} and try again", p.display()))
+    }
+
+    /// Writes `config.toml`, unless the file there now can't be read: saving
+    /// over it would lose whatever the player had set.
+    pub fn save(&self, paths: &Paths) -> Result<()> {
+        Config::load(paths)?;
+        save_toml(&paths.config(), self)
+    }
+
     pub fn filter_dir(&self) -> Result<PathBuf> {
         if !self.filter_dir.trim().is_empty() {
             return Ok(PathBuf::from(self.filter_dir.trim()));
@@ -317,5 +338,45 @@ mod stack_limit_tests {
         assert!(l.limits.len() > 500);
         assert_eq!(l.limits.get("Divine Orb"), Some(&10));
         assert_eq!(l.limits.get("Omen of the Liege"), Some(&10));
+    }
+}
+
+#[cfg(test)]
+mod config_file_tests {
+    use super::*;
+
+    fn scratch(name: &str) -> Paths {
+        let dir = std::env::temp_dir().join(format!("pfs-config-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Paths::at(dir)
+    }
+
+    #[test]
+    fn missing_file_gives_defaults_and_can_be_saved() {
+        let paths = scratch("missing");
+        let cfg = Config::load(&paths).unwrap();
+        assert_eq!(cfg.output_prefix, "PFS");
+        cfg.save(&paths).unwrap();
+        assert!(paths.config().exists());
+    }
+
+    #[test]
+    fn unreadable_file_is_reported_and_never_overwritten() {
+        let paths = scratch("unreadable");
+        // A typo, and bytes that aren't text.
+        for bad in [&b"output_prefix = \"MINE\"\npaused = ture\n"[..], &[0xff, 0xfe, 0x00]] {
+            std::fs::write(paths.config(), bad).unwrap();
+            let e = format!("{:#}", Config::load(&paths).unwrap_err());
+            assert!(e.contains(&paths.config().display().to_string()), "{e}");
+            assert!(Config::default().save(&paths).is_err());
+            assert_eq!(std::fs::read(paths.config()).unwrap(), bad);
+        }
+
+        // Once fixed, it is used again.
+        std::fs::write(paths.config(), "output_prefix = \"MINE\"\n").unwrap();
+        let cfg = Config::load(&paths).unwrap();
+        assert_eq!(cfg.output_prefix, "MINE");
+        cfg.save(&paths).unwrap();
     }
 }
