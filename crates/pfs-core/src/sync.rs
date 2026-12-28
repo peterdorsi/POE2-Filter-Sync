@@ -112,16 +112,7 @@ async fn sync_inner(paths: &Paths, opts: &SyncOptions) -> Result<SyncReport> {
     let mut warnings = Vec::new();
 
     let up = upstream::ensure(paths, &cfg.upstream_style, &filter_dir).await.context("loading NeverSink upstream")?;
-    for r in base::import_dropped(paths, &up, &cats).await {
-        match r {
-            Ok(rep) => warnings.push(format!(
-                "imported FilterBlade base for strictness {} ({} tier differences vs NeverSink not pinned)",
-                rep.strictness,
-                rep.candidates.len()
-            )),
-            Err(e) => warnings.push(format!("FilterBlade import failed: {e:#}")),
-        }
-    }
+    warnings.extend(base::check_dropped(paths, &up, &cats, opts.dry_run).await);
     let derived: DerivedPins = load_toml(&paths.derived_pins())?;
 
     let client = ninja::client()?;

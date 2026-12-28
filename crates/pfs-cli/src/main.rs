@@ -15,6 +15,7 @@ struct Cli {
 enum Cmd {
     /// Fetch prices, re-tier and install the filters.
     Sync {
+        /// Show what would change, like `pfs diff`.
         #[arg(long)]
         dry_run: bool,
         #[arg(long)]
@@ -23,7 +24,9 @@ enum Cmd {
         #[arg(long)]
         quiet: bool,
     },
-    /// Show the tier moves a sync would make, without writing anything.
+    /// Show the tier moves a sync would make. Leaves filters, bases and pins alone.
+    ///
+    /// It may still download NeverSink if none is pinned, and update the poe.ninja cache.
     Diff {
         #[arg(long)]
         league: Option<String>,

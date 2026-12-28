@@ -82,7 +82,7 @@ The same engine as a command-line tool (`target\release\pfs.exe`):
 
 | Command | What it does |
 |---|---|
-| `pfs diff` | Show the tier moves a sync would make. Writes nothing. |
+| `pfs diff` | Show the tier moves a sync would make. Leaves filters, bases and pins alone ([what it may write](#previews)). |
 | `pfs sync` | Fetch prices, re-tier and install the filters. |
 | `pfs rollback [n]` | Restore the filters from before the last sync (or the nth backup). |
 | `pfs status` | Show recent syncs, the upstream release and bases. |
@@ -100,12 +100,26 @@ The same engine as a command-line tool (`target\release\pfs.exe`):
 | `pfs ssf show` | Print the rules the SSF filter adds. Writes nothing. |
 | `pfs config init` | Write a `config.toml` with all defaults. |
 
+### Previews
+
+`pfs diff`, `pfs sync --dry-run` and the app's **Preview changes** don't write filters or your
+rules files, import FilterBlade files, or change bases, pins, tier state, history or price
+snapshots. They may still write these to the data folder (`%APPDATA%\pfs`):
+
+- A NeverSink release, when none is pinned or the pinned files are missing, since a preview
+  needs a base.
+- The poe.ninja response cache (`cache\ninja\`).
+- In the app, item pictures for the preview table (`cache\art\`).
+
+If a new FilterBlade export is waiting in `bases\filterblade\`, the preview says so and doesn't
+include it.
+
 ## Customising with FilterBlade
 
 1. On FilterBlade (game: PoE2), change colours, sounds, beams and show/hide rules.
 2. Download the filter.
 3. In the app: **Bases → Import FilterBlade…** (or `pfs base import <file>`). You can also drop
-   the file in `%APPDATA%\pfs\bases\filterblade\`, and the next sync picks it up.
+   the file in `%APPDATA%\pfs\bases\filterblade\`, and the next sync picks it up. A preview doesn't.
 
 The import reads the strictness and NeverSink version from the file header. It compares tier
 membership against that exact NeverSink release, or the nearest older one if FilterBlade's
